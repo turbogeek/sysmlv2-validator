@@ -13,6 +13,7 @@ import com.validator.semantic.index.InheritanceChecker;
 import com.validator.semantic.index.NameCollisionChecker;
 import com.validator.semantic.index.ModelIndex;
 import com.validator.semantic.index.ModelIndexBuilder;
+import com.validator.semantic.index.ConnectorEndChecker;
 import com.validator.semantic.index.ReferenceChecker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -178,6 +179,7 @@ public class SysMLv2ValidatorImpl implements Validator {
             // existing one was likely meant
             if (index != null && built != null) {
                 errors.addAll(ReferenceChecker.check(built.getSites(), index, path));
+                errors.addAll(ConnectorEndChecker.check(built.getConnectors(), index, path));
                 InheritanceChecker inheritance = new InheritanceChecker(index);
                 warnings.addAll(inheritance.check(built.getElements(), path));
                 NameCollisionChecker collisions = new NameCollisionChecker(index, inheritance);
@@ -383,8 +385,10 @@ public class SysMLv2ValidatorImpl implements Validator {
             NameCollisionChecker collisions = new NameCollisionChecker(index, inheritance);
             for (Map.Entry<Integer, ModelIndexBuilder.Result> entry : checked.entrySet()) {
                 ValidationResult result = units.get(entry.getKey());
-                List<ValidationError> unresolved =
-                    ReferenceChecker.check(entry.getValue().getSites(), index, result.getFilePath());
+                List<ValidationError> unresolved = new ArrayList<>(
+                    ReferenceChecker.check(entry.getValue().getSites(), index, result.getFilePath()));
+                unresolved.addAll(
+                    ConnectorEndChecker.check(entry.getValue().getConnectors(), index, result.getFilePath()));
                 List<ValidationWarning> conflicts =
                     inheritance.check(entry.getValue().getElements(), result.getFilePath());
                 List<ValidationError> names = collisions.check(entry.getValue().getElements(), result.getFilePath());

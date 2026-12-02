@@ -144,6 +144,8 @@ public final class ErrorCodes {
      * <p>Resolution: Define the referenced element, import it, or fix spelling.
      */
     public static final String SEMANTIC_UNRESOLVED_REFERENCE = "SEMANTIC_UNRESOLVED_REFERENCE";
+    /** A connector end's type does not conform to the type of the feature it references (reference subsetting). */
+    public static final String SEMANTIC_CONNECTOR_END_TYPE_CONFORMANCE = "SEMANTIC_CONNECTOR_END_TYPE_CONFORMANCE";
 
     /**
      * Invalid specialization relationship.
