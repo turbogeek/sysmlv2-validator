@@ -21,7 +21,9 @@ import java.util.Properties;
  * 1. System property: -Dsysml.library.path=/path/to/sysml.library
  * 2. Environment variable: SYSML_LIBRARY_PATH
  * 3. Configuration file: validator.properties
- * 4. Default search paths
+ * 4. Default search paths: first the libraries exported from CATIA Magic / Cameo into
+ *    "CATIA_SysML Libraries/exported/<release>" (git-ignored; written by
+ *    utilityScripts/export-cameo-libraries.groovy), then a SysML-v2-Release checkout
  *
  * DS_Views (Cameo Systems Modeler proprietary library):
  * 1. System property: -Dds.views.library.path=/path/to/DS_Views
@@ -39,6 +41,11 @@ public class LibraryConfig {
     private static final String DS_VIEWS_LIBRARY_ENV = "DS_VIEWS_LIBRARY_PATH";
     private static final String CONFIG_FILE = "validator.properties";
     private static final String BUNDLED_DS_LIBRARY = "CATIA_SysML Libraries/26xR2";
+    /** Libraries exported from a local Cameo install. Git-ignored: they are Dassault's, not ours to publish. */
+    static final String EXPORTED_LIBRARIES = "CATIA_SysML Libraries/exported";
+
+    /** True when the standard library came from a Cameo export that also holds the Dassault libraries. */
+    private boolean exportedHasDassault;
 
     private final List<Path> libraryPaths = new ArrayList<>();
     private final List<Path> dsViewsPaths = new ArrayList<>();
@@ -111,7 +118,12 @@ public class LibraryConfig {
         // 3. Check configuration file
         loadDSViewsFromConfigFile();
 
-        // 4. Try default search paths (Cameo installation)
+        // 4. Try default search paths (Cameo installation). A Cameo export already holds the
+        //    Dassault libraries, and loading a second copy would duplicate every package.
+        if (dsViewsPaths.isEmpty() && exportedHasDassault) {
+            LOGGER.info("DS libraries come with the Cameo export on the library path");
+            return;
+        }
         if (dsViewsPaths.isEmpty()) {
             tryDefaultDSViewsPaths();
         }
@@ -166,6 +178,15 @@ public class LibraryConfig {
     }
 
     private void tryDefaultPaths() {
+        // Libraries exported from the local Cameo install, the same ones Cameo validates against
+        Path exported = findExportedLibrary();
+        if (exported != null) {
+            addLibraryPath(exported.toString());
+            exportedHasDassault = containsDassaultLibrary(exported);
+            LOGGER.info("Using the libraries exported from Cameo: {}", exported);
+            return;
+        }
+
         // Common locations for SysML v2 Release
         List<String> defaultPaths = List.of(
             "../SysML-v2-Release/sysml.library",
@@ -226,6 +247,64 @@ public class LibraryConfig {
                 LOGGER.info("Found DS_Views at default path: {}", pathStr);
                 return;
             }
+        }
+    }
+
+    /**
+     * Finds the newest release folder under {@value #EXPORTED_LIBRARIES}, looking in the working
+     * directory and then walking up from where this class was loaded. A release folder is any
+     * sub-folder that holds .sysml or .kerml files; the most recently modified one wins.
+     */
+    static Path findExportedLibrary() {
+        List<Path> roots = new ArrayList<>();
+        roots.add(Paths.get(EXPORTED_LIBRARIES));
+        try {
+            var source = LibraryConfig.class.getProtectionDomain().getCodeSource();
+            if (source != null) {
+                for (Path dir = Paths.get(source.getLocation().toURI()).getParent(); dir != null;
+                        dir = dir.getParent()) {
+                    roots.add(dir.resolve(EXPORTED_LIBRARIES));
+                }
+            }
+        } catch (URISyntaxException | SecurityException | IllegalArgumentException e) {
+            LOGGER.debug("Could not locate exported Cameo libraries: {}", e.getMessage());
+        }
+        for (Path root : roots) {
+            File[] releases = root.toFile().listFiles(File::isDirectory);
+            if (releases == null) {
+                continue;
+            }
+            Path newest = null;
+            long newestTime = Long.MIN_VALUE;
+            for (File release : releases) {
+                if (holdsModelFiles(release.toPath()) && release.lastModified() > newestTime) {
+                    newest = release.toPath();
+                    newestTime = release.lastModified();
+                }
+            }
+            if (newest != null) {
+                return newest.toAbsolutePath().normalize();
+            }
+        }
+        return null;
+    }
+
+    private static boolean holdsModelFiles(Path dir) {
+        try (var files = java.nio.file.Files.walk(dir)) {
+            return files.anyMatch(p -> {
+                String n = p.getFileName().toString();
+                return n.endsWith(".sysml") || n.endsWith(".kerml");
+            });
+        } catch (IOException | java.io.UncheckedIOException e) {
+            return false;
+        }
+    }
+
+    private static boolean containsDassaultLibrary(Path dir) {
+        try (var files = java.nio.file.Files.walk(dir)) {
+            return files.anyMatch(p -> p.getFileName().toString().startsWith("DassaultSystemes"));
+        } catch (IOException | java.io.UncheckedIOException e) {
+            return false;
         }
     }
 
