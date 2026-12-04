@@ -497,6 +497,9 @@ public class SysMLv2ParserFacade {
             List<SyntaxError> accepted = new ArrayList<>(
                 MisspelledKeywordCheck.check(tree, tokens, errorListener.keywordEngine));
             accepted.addAll(ImportVisibilityCheck.check(tree));
+            if (fileName != null && fileName.toLowerCase().endsWith(".kerml")) {
+                accepted.addAll(TypeDeclarationCheck.check(tree));
+            }
             if (errors.isEmpty()) {
                 accepted.addAll(MissingTerminatorCheck.check(tree, tokens));
             }
