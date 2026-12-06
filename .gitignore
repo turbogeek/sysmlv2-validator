@@ -66,3 +66,8 @@ diagnostic*.txt
 validation-reports/
 .maven/
 nul
+
+# Libraries exported from a local CATIA Magic / Cameo install by utilityScripts/export-cameo-libraries.groovy.
+# They are Dassault Systemes' files: keep them local, never push them to the public repo.
+CATIA_SysML Libraries/exported/*
+!CATIA_SysML Libraries/exported/README.md
