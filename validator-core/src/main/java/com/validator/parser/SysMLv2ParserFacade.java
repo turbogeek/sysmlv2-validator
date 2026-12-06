@@ -499,6 +499,7 @@ public class SysMLv2ParserFacade {
             accepted.addAll(ImportVisibilityCheck.check(tree));
             if (fileName != null && fileName.toLowerCase().endsWith(".kerml")) {
                 accepted.addAll(TypeDeclarationCheck.check(tree));
+                accepted.addAll(SubsettingAccessCheck.check(tree));
             }
             if (errors.isEmpty()) {
                 accepted.addAll(MissingTerminatorCheck.check(tree, tokens));
