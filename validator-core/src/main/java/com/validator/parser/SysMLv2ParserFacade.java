@@ -501,6 +501,7 @@ public class SysMLv2ParserFacade {
                 accepted.addAll(TypeDeclarationCheck.check(tree));
                 accepted.addAll(SubsettingAccessCheck.check(tree));
                 accepted.addAll(InheritedNameCheck.check(tree));
+                accepted.addAll(ClassifierKindCheck.check(tree));
             }
             if (errors.isEmpty()) {
                 accepted.addAll(MissingTerminatorCheck.check(tree, tokens));
