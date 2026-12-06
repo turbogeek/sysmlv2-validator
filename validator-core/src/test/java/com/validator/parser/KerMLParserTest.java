@@ -188,7 +188,7 @@ class KerMLParserTest {
     void testTypeDefinition() {
         String kerml = """
             package Types {
-                type Anything;
+                type Anything specializes Base::Anything;
                 type Something :> Anything;
             }
             """;
