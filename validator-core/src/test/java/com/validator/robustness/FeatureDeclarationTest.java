@@ -75,6 +75,9 @@ class FeatureDeclarationTest {
         "struct Dock; struct H { feature d : Dock; connector :Occurrences::InsideOf from Dock to d; } | Couldn't resolve reference to Feature 'Dock'",
         "behavior M; behavior K { composite step a : M; succession a then M; } | 'M' is a type",
         "struct Dock; struct H { feature d : Dock; binding Dock = d; }   | 'Dock' is a type",
+        "struct Dk { in feature bay : Note [*]; } struct H { out feature hold : Note [*]; composite feature d : Dk; flow hold to d.bay; } | Cannot identify flow end (use dot notation)",
+        "behavior S { composite step load { out c : Note [1]; } composite step sail { in c : Note [1]; } succession flow load.c to sail.cargo; } | Couldn't resolve reference to Feature 'cargo'",
+        "struct Sh { out feature hold : Note [*]; } struct H { composite feature s : Sh; feature t : Sh; flow of n : Note from s.hold to t.bay; } | Couldn't resolve reference to Feature 'bay'",
     })
     @DisplayName("One error each")
     void rejected(String decl, String message) {
@@ -123,6 +126,8 @@ class FeatureDeclarationTest {
         "assoc T { end feature l : Note; end feature r : Note; } struct K { feature a : Note; feature b : Note; struct In { connector t : T from K::a to K::b; } }",
         "struct Dock; struct H { feature Dock : Dock; feature d : Dock; connector :Occurrences::InsideOf from Dock to d; }",
         "behavior B { composite step loop : ControlPerformances::LoopPerformance; }",
+        "struct Sh { out feature hold : Note [*]; } struct Dk { in feature bay : Note [*]; } struct H { composite feature s : Sh; composite feature d : Dk; flow s.hold to d.bay; flow f of n : Note from s.hold to d.bay; flow m : Transfers::MessageTransfer from s.hold to d.bay; }",
+        "behavior S { composite step load { out c : Note [1]; } composite step sail { in c : Note [1]; } succession flow load.c to sail.c; }",
     })
     @DisplayName("Declarations the Pilot accepts: no error")
     void accepted(String decl) {
