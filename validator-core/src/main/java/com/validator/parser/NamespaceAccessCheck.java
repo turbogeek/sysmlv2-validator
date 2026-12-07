@@ -54,6 +54,10 @@ final class NamespaceAccessCheck {
     private record Ref(String text, Token at, ParserRuleContext ctx) {
     }
 
+    /** A plain name used in a declaration held directly by a package or namespace of this file. */
+    private record SimpleRef(String name, Token at, Ns where) {
+    }
+
     private NamespaceAccessCheck() {
     }
 
@@ -69,6 +73,7 @@ final class NamespaceAccessCheck {
         Map<String, Ns> byPath = new HashMap<>();
         Map<String, Integer> nameCounts = new HashMap<>();   // every declared simple name in the file
         List<Ref> refs = new ArrayList<>();
+        List<SimpleRef> simpleRefs = new ArrayList<>();
 
         ParseTreeWalker.DEFAULT.walk(new SysMLv2ParserBaseListener() {
             @Override
@@ -123,6 +128,13 @@ final class NamespaceAccessCheck {
                         }
                     }
                 }
+                if (ctx instanceof SysMLv2Parser.QualifiedNameContext q && q.DOUBLE_COLON().isEmpty()
+                        && q.getText().startsWith("$") == false && !isDeclaredName(q) && plainReference(q)) {
+                    Ns where = ownerNamespace(declarationOf(q), byCtx);
+                    if (where != null) {
+                        simpleRefs.add(new SimpleRef(q.getText(), q.getStart(), where));
+                    }
+                }
                 if (ctx instanceof SysMLv2Parser.QualifiedNameContext q && q.DOUBLE_COLON().size() > 0
                         && !isDeclaredName(q)) {
                     refs.add(new Ref(q.getText(), q.getStart(), q));
@@ -134,6 +146,13 @@ final class NamespaceAccessCheck {
             }
         }, tree);
 
+        for (SimpleRef ref : simpleRefs) {
+            String message = filteredOut(ref, byPath, nameCounts);
+            if (message != null) {
+                errors.add(new SyntaxError(ref.at().getLine(), ref.at().getCharPositionInLine(), message,
+                    ref.at().getText()));
+            }
+        }
         for (Ref ref : refs) {
             String message = inaccessible(ref, byPath, nameCounts);
             if (message != null) {
@@ -186,7 +205,7 @@ final class NamespaceAccessCheck {
         boolean privately = false;
         boolean filtered = false;
         for (Imp imp : ns.imports()) {
-            Brings brings = brings(imp, last, ns, byPath);
+            Brings brings = brings(imp, last, ns, byPath, 0);
             if (brings == Brings.UNKNOWN) {
                 return null;   // an import this check cannot see into
             }
@@ -204,6 +223,104 @@ final class NamespaceAccessCheck {
         return filtered ? message(ref.text(), last, ns, "is left out by the import filter of") : null;
     }
 
+    /**
+     * The message for a plain name that only an import filter could have brought in, or null. The name is looked
+     * up from the namespace that holds the declaration outwards, as KerML 7.2.5.3 resolves it; any import this
+     * check cannot see into stops the search, so it reports only when every import it meets says no and at least
+     * one says "filtered out".
+     */
+    private static String filteredOut(SimpleRef ref, Map<String, Ns> byPath, Map<String, Integer> nameCounts) {
+        String name = unquote(ref.name());
+        if (nameCounts.getOrDefault(name, 0) == 0) {
+            return null;   // not declared in this file: a library name, or another check's business
+        }
+        String filteredBy = null;
+        for (Ns ns = ref.where(); ns != null; ns = parentOf(ns, byPath)) {
+            if (ns.owned().containsKey(name)) {
+                return null;
+            }
+            for (Imp imp : ns.imports()) {
+                Brings b = brings(imp, name, ns, byPath, 0);
+                if (b == Brings.YES || b == Brings.UNKNOWN) {
+                    return null;
+                }
+                if (b == Brings.FILTERED && filteredBy == null) {
+                    filteredBy = ns.path().substring(ns.path().lastIndexOf(':') + 1);
+                }
+            }
+            if (parentOf(ns, byPath) == null && (byPath.containsKey(name) || !rootLevelOnly(ns, byPath))) {
+                return null;   // a top-level name, or a file with other top-level members
+            }
+        }
+        return filteredBy == null ? null
+            : "Couldn't resolve reference to Element '" + name + "': an import filter leaves '" + name
+                + "' out, so the imports of " + filteredBy + " do not bring it in (KerML 7.2.5.4)";
+    }
+
+    private static Ns parentOf(Ns ns, Map<String, Ns> byPath) {
+        int cut = ns.path().lastIndexOf("::");
+        return cut < 0 ? null : byPath.get(ns.path().substring(0, cut));
+    }
+
+    /** True when the root namespace of the file holds only top-level packages this check knows. */
+    private static boolean rootLevelOnly(Ns top, Map<String, Ns> byPath) {
+        ParserRuleContext root = top.ctx();
+        while (root != null && !(root instanceof SysMLv2Parser.RootNamespaceContext)) {
+            root = root.getParent();
+        }
+        if (root == null) {
+            return false;
+        }
+        for (int i = 0; i < root.getChildCount(); i++) {
+            ParseTree element = root.getChild(i);
+            if (element instanceof SysMLv2Parser.NamespaceBodyElementContext e) {
+                boolean known = false;
+                for (Ns n : byPath.values()) {
+                    known |= n.path().indexOf(':') < 0 && isWithin(n.ctx(), e);
+                }
+                if (!known) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isWithin(ParserRuleContext ctx, ParserRuleContext ancestor) {
+        for (ParserRuleContext p = ctx; p != null; p = p.getParent()) {
+            if (p == ancestor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** True when the name is a reference to an element: not inside an import, a filter or a feature chain. */
+    private static boolean plainReference(SysMLv2Parser.QualifiedNameContext q) {
+        for (ParserRuleContext p = q.getParent(); p != null; p = p.getParent()) {
+            if (p instanceof SysMLv2Parser.ImportDeclarationContext || p instanceof SysMLv2Parser.FilterClauseContext
+                || p instanceof SysMLv2Parser.FeatureChainContext) {
+                return false;
+            }
+            if (isBody(p)) {
+                return true;
+            }
+        }
+        return true;
+    }
+
+    /** The declaration a reference is written in (the reference itself when none is found). */
+    private static ParserRuleContext declarationOf(ParserRuleContext ctx) {
+        ParserRuleContext last = ctx;
+        for (ParserRuleContext p = ctx.getParent(); p != null; p = p.getParent()) {
+            if (isBody(p) || p instanceof SysMLv2Parser.RootNamespaceContext) {
+                return last;
+            }
+            last = p;
+        }
+        return last;
+    }
+
     private static String message(String ref, String member, Ns ns, String how) {
         String simple = ns.path().substring(ns.path().lastIndexOf(':') + 1);
         return "Couldn't resolve reference to Element '" + ref + "': '" + member + "' " + how + " " + simple
@@ -217,7 +334,10 @@ final class NamespaceAccessCheck {
      * file (or a member of one), FILTERED when the target has the member but a filter condition of the form
      * {@code [@Metaclass]} leaves it out, UNKNOWN when this check cannot tell.
      */
-    private static Brings brings(Imp imp, String name, Ns importer, Map<String, Ns> byPath) {
+    private static Brings brings(Imp imp, String name, Ns importer, Map<String, Ns> byPath, int depth) {
+        if (depth > 8) {
+            return Brings.UNKNOWN;
+        }
         String target = imp.target();
         if (target.equals("KerML::*") || target.equals("KerML::**")) {
             return KERML_NAMES.contains(name) ? Brings.YES : Brings.NO;   // the reflective metaclasses only
@@ -232,8 +352,8 @@ final class NamespaceAccessCheck {
         String member;
         if (all || recursive) {
             from = resolveNamespace(base, importer, byPath);
-            if (from == null || !from.imports().isEmpty()) {
-                return Brings.UNKNOWN;   // not a namespace of this file, or it passes on imports of its own
+            if (from == null) {
+                return Brings.UNKNOWN;   // not a namespace of this file
             }
             if (recursive) {
                 for (String path : byPath.keySet()) {
@@ -241,6 +361,23 @@ final class NamespaceAccessCheck {
                         return Brings.UNKNOWN;   // nested namespaces and their names: not followed
                     }
                 }
+            }
+            if (!from.owned().containsKey(name)) {
+                // not owned there: maybe passed on by one of its public imports
+                Brings passed = Brings.NO;
+                for (Imp inner : from.imports()) {
+                    if (inner.vis() != Vis.PUBLIC) {
+                        continue;   // a private import is not passed on
+                    }
+                    Brings b = brings(inner, name, from, byPath, depth + 1);
+                    if (b == Brings.UNKNOWN || b == Brings.YES) {
+                        return imp.filters().isEmpty() ? b : Brings.UNKNOWN;
+                    }
+                    if (b == Brings.FILTERED) {
+                        passed = Brings.FILTERED;
+                    }
+                }
+                return passed;
             }
             if (from.owned().get(name) != Vis.PUBLIC) {
                 return Brings.NO;

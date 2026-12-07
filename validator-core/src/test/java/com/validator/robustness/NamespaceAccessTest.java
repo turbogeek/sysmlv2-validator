@@ -37,6 +37,9 @@ class NamespaceAccessTest {
         "package R { struct Kid; package Oak { private feature diary : Kid; package Room { feature d : Kid = Oak::diary; } } } | 'diary' is private in Oak",
         "package R { package Swamp { struct Pump; feature waterTemp : Pump; } package NightWatch { private import KerML::*; public import Swamp::*[@Feature]; } feature p : NightWatch::Pump; } | 'Pump' is left out by the import filter of NightWatch",
         "package R { package Swamp { struct Pump; feature t : Pump; } package Shelf { public import Swamp::*[@KerML::Structure]; } feature p : Swamp::Pump = Shelf::t; } | 't' is left out by the import filter of Shelf",
+        "package R { package Elm { struct House; feature ann : House; } package StructsOnly { private import KerML::*; public import Elm::**[@Structure]; } package User { private import StructsOnly::*; feature h : House = ann; } } | an import filter leaves 'ann' out, so the imports of User",
+        "package R { package Elm { struct House; feature ann : House; } package Shelf { public import Elm::*[@KerML::Structure]; } package User { private import Shelf::*; feature h : Elm::House = ann; } } | an import filter leaves 'ann' out",
+        "package R { package Elm { struct House; feature ann : House; } package Shelf { public import Elm::*[@KerML::Structure]; } package Lobby { public import Shelf::*; } feature h : Elm::House = Lobby::ann; } | 'ann' is left out by the import filter of Lobby",
         "public import ScalarValues::*;\\npackage R { feature x : Real; } | Top level import must be private",
         "protected import ScalarValues::*;\\npackage R { feature x : Real; } | Top level import must be private",
     })
@@ -50,6 +53,10 @@ class NamespaceAccessTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
         "package A { struct Kid; package Elm { feature ann : Kid; } package Lobby { public import Elm::*; } feature a : Kid = Lobby::ann; }",
+        "package A { package Elm { struct House; feature ann : House; } package StructsOnly { private import KerML::*; public import Elm::**[@Structure]; } package User { private import StructsOnly::*; feature h : House; } }",
+        "package A { struct Kid; package Elm { feature ann : Kid; } package Lobby { public import Elm::*; } package Mail { private import Lobby::*; feature f : Kid = ann; } feature g : Kid = Lobby::ann; }",
+        "package A { package Elm { struct House; feature ann : House; } package Shelf { public import Elm::*[@KerML::Structure]; } package User { private import Shelf::*; feature ann : Elm::House; feature h : Elm::House = ann; } }",
+        "package A { package Elm { struct House; feature ann : House; } package Shelf { public import Elm::*[@KerML::Structure]; } package User { private import Shelf::*; private import Elm::ann; feature h : Elm::House = ann; } }",
         "package A { struct Kid; package Oak { feature ann : Kid; } alias OakAnn for Oak::ann; feature f : Kid = OakAnn; feature g : Kid = $::A::Oak::ann; }",
         "private import ScalarValues::*;\\npackage A { feature x : Real; }",
         "package A { struct Kid; package Town { package Oak { feature ann : Kid; } } feature b : Kid = Town::Oak::ann; }",
