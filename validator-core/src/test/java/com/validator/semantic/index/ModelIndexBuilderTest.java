@@ -170,8 +170,16 @@ class ModelIndexBuilderTest {
         assertEquals(List.of(List.of("self")), owned.get(1).redefines);
         assertNull(owned.get(2).effectiveName(), "an invariant has no name");
 
-        // In SysML these words are not reserved: a feature may be called 'feature'
-        assertTrue(build(source.replace("inv { true }", ""), "model.sysml").containsKey("K::A::feature"));
+        // In SysML 'feature' is not reserved: an attribute may be called 'feature'
+        // (KerML declaration words such as 'classifier' are not SysML, so the SysML model uses 'part def')
+        String sysml = """
+            package K {
+                part def A {
+                    attribute feature : A;
+                }
+            }
+            """;
+        assertTrue(build(sysml, "model.sysml").containsKey("K::A::feature"));
     }
 
     @Test
