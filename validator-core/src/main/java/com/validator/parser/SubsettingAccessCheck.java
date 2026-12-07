@@ -58,7 +58,12 @@ final class SubsettingAccessCheck {
     private record TypeDecl(List<String> enclosing, List<String> supers, boolean unknownSupers) {
     }
 
-    private record Use(String feature, Kind ownerKind, String owner, List<String> scope, String target, Token at) {
+    private record Use(String feature, Kind ownerKind, String owner, List<String> scope, String target, Token at,
+                       boolean reference) {
+    }
+
+    /** The feature whose value expression is being walked, and where that feature is declared. */
+    private record ValueOwner(String feature, Kind ownerKind, String owner, List<String> scope) {
     }
 
     private SubsettingAccessCheck() {
@@ -76,10 +81,39 @@ final class SubsettingAccessCheck {
         List<Use> uses = new ArrayList<>();
         Deque<Scope> stack = new ArrayDeque<>();
         Map<ParserRuleContext, Boolean> pushed = new HashMap<>();
+        Deque<ValueOwner> features = new ArrayDeque<>();      // innermost feature first (null entries: not checked)
+        Deque<ValueOwner> values = new ArrayDeque<>();        // value expressions being walked
+        Map<ParserRuleContext, Boolean> featurePushed = new HashMap<>();
+        Map<ParserRuleContext, Boolean> valuePushed = new HashMap<>();
 
         ParseTreeWalker.DEFAULT.walk(new SysMLv2ParserBaseListener() {
             @Override
             public void enterEveryRule(ParserRuleContext ctx) {
+                if (ctx instanceof SysMLv2Parser.ReturnFeatureContext
+                    || ctx instanceof SysMLv2Parser.InParameterContext
+                    || ctx instanceof SysMLv2Parser.OutParameterContext
+                    || ctx instanceof SysMLv2Parser.InoutParameterContext) {
+                    // a parameter or result is a feature of the behavior or function that declares it
+                    List<String> enclosing = path(stack);
+                    Scope owner = stack.peek();
+                    SysMLv2Parser.UsageNameContext un = ctx.getRuleContext(SysMLv2Parser.UsageNameContext.class, 0);
+                    String pname = un != null && un.name() != null ? unquote(un.name().getText()) : "the result";
+                    features.push(new ValueOwner(pname, owner == null ? Kind.NAMESPACE : owner.kind(),
+                        enclosing == null ? null : String.join("::", enclosing), enclosing));
+                    featurePushed.put(ctx, Boolean.TRUE);
+                }
+                if ((ctx instanceof SysMLv2Parser.ValueInitContext
+                    || ctx instanceof SysMLv2Parser.ParameterValueInitContext) && !features.isEmpty()) {
+                    values.push(features.peek());
+                    valuePushed.put(ctx, Boolean.TRUE);
+                }
+                if (ctx instanceof SysMLv2Parser.NameExpressionContext ne && !values.isEmpty()) {
+                    ValueOwner v = values.peek();
+                    if (v.scope() != null) {
+                        uses.add(new Use(v.feature(), v.ownerKind(), v.owner(), v.scope(),
+                            ne.qualifiedName().getText(), ne.getStart(), true));
+                    }
+                }
                 Kind kind = kindOf(ctx);
                 if (kind == null) {
                     return;
@@ -105,6 +139,10 @@ final class SubsettingAccessCheck {
                     types.put(join(enclosing, name), new TypeDecl(enclosing, supers, unknown));
                 }
                 if (kind == Kind.FEATURE) {
+                    // a value expression is checked like a subsetting: the features it names must be accessible
+                    features.push(new ValueOwner(name == null ? "this feature" : name, ownerKind,
+                        enclosing == null ? null : String.join("::", enclosing), enclosing));
+                    featurePushed.put(ctx, Boolean.TRUE);
                     String ownerPath = enclosing == null ? null : String.join("::", enclosing);
                     if (ownerKind == Kind.TYPE && name != null && enclosing != null) {
                         nestedFeatures.put(join(enclosing, name), ownerPath);
@@ -128,7 +166,7 @@ final class SubsettingAccessCheck {
                             }
                             for (ParserRuleContext target : targetContexts(clause)) {
                                 uses.add(new Use(name == null ? "this feature" : name, ownerKind, ownerPath,
-                                    enclosing, target.getText(), target.getStart()));
+                                    enclosing, target.getText(), target.getStart(), false));
                             }
                         }
                     }
@@ -139,6 +177,12 @@ final class SubsettingAccessCheck {
 
             @Override
             public void exitEveryRule(ParserRuleContext ctx) {
+                if (valuePushed.remove(ctx) != null) {
+                    values.pop();
+                }
+                if (featurePushed.remove(ctx) != null) {
+                    features.pop();
+                }
                 if (pushed.remove(ctx) != null) {
                     stack.pop();
                 }
@@ -168,6 +212,17 @@ final class SubsettingAccessCheck {
                     ? "it is declared in a package or namespace, not in a type"
                     : "its type " + simple(use.owner()) + " does not specialize " + simple(targetType);
                 Token at = use.at();
+                if (use.reference()) {
+                    errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                        "'" + use.target() + "' is a feature of " + simple(targetType) + ", so the value of '"
+                            + use.feature() + "' cannot name it: " + where + ". Reach it through a feature typed by "
+                            + simple(targetType) + " with dot notation (t." + simple(use.target()) + "), or declare '"
+                            + use.feature() + "' inside " + simple(targetType) + " or a specialization of it "
+                            + "(KerML 8.3.3.3.10: a referenced feature must be accessible; Pilot "
+                            + "validateConnectorTypeFeaturing)",
+                        at.getText()));
+                    continue;
+                }
                 errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
                     "'" + use.target() + "' is a feature of " + simple(targetType) + ", so '" + use.feature()
                         + "' cannot subset or redefine it: " + where + ". Declare '" + use.feature() + "' inside "

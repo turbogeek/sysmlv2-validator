@@ -73,6 +73,41 @@ class SubsettingAccessTest {
         assertEquals(List.of(), errors(source, "m.kerml"), source);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+        // a feature value names a feature of a type its owner does not specialize
+        "package P { struct S { feature third = 2.0; } struct C { feature mark = S::third; } }",
+        "package P { struct S { feature third = 2.0; } struct C { feature mark = S::third + 1.0; } }",
+        // a package-level feature value
+        "package P { struct S { feature third = 2.0; } feature mark = S::third; }",
+        // a nested type is not a specialization of its owner
+        "package P { struct T { feature f = 1.0; struct Inner { feature g = T::f; } } }",
+        // a function result and a parameter default
+        "package P { struct S { feature third = 2.0; } function F { in x; return r = S::third; } }",
+        "package P { struct S { feature third = 2.0; } function F { in x = S::third; return r = x; } }",
+    })
+    @DisplayName("Feature values the Pilot rejects (validateConnectorTypeFeaturing): one error")
+    void rejectedReferences(String source) {
+        List<SyntaxError> errors = errors(source, "m.kerml");
+        assertEquals(1, errors.size(), source + " -> " + errors);
+        assertTrue(errors.get(0).getMessage().contains("validateConnectorTypeFeaturing"), errors.toString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "package P { struct S { feature third = 2.0; } struct C :> S { feature mark = S::third; } }",
+        "package P { struct S { feature third = 2.0; } struct C { feature s : S; feature mark = s.third; } }",
+        "package P { struct T { feature f = 1.0; feature g = T::f * 2.0; } struct M :> T; struct O :> M { feature h = T::f; } }",
+        "package P { feature f = 1.0; struct C { feature g = P::f; } }",
+        "package P { private import ControlFunctions::reduce; struct C { feature g = RealFunctions::sqrt(2.0); feature h = (1, 2)->reduce RealFunctions::'+'; } }",
+        // nested in a feature: featuring comes from typing, which the check does not resolve
+        "package P { struct S { feature third = 2.0; } struct C { feature m { feature inner = S::third; } } }",
+    })
+    @DisplayName("Feature values the Pilot accepts, or not decided: no error")
+    void acceptedReferences(String source) {
+        assertEquals(List.of(), errors(source, "m.kerml"), source);
+    }
+
     @Test
     @DisplayName("Only checked in .kerml files")
     void notCheckedInSysml() {
