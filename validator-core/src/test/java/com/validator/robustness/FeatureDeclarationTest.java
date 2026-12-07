@@ -49,6 +49,7 @@ class FeatureDeclarationTest {
         "struct C { const feature n : Note; } struct D :> C { var feature :>> n; } | must be constant",
         "struct C { portion var feature p : C [*]; }                    | A portion cannot be variable",
         "struct C { var portion feature p : C [*]; }                    | A portion cannot be variable",
+        "struct C { portion const feature p : C [*]; }                  | A portion cannot be variable",
         "datatype R { var feature n : ScalarValues::Real; }             | Must be owned by an occurrence type",
         "var feature n : ScalarValues::Real;                            | Must be owned by an occurrence type",
         "classifier G { var feature n : ScalarValues::Real; }           | Must be owned by an occurrence type",

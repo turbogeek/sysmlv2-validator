@@ -41,7 +41,8 @@ import java.util.Set;
  *       validateSubsettingUniquenessConformance. Only targets declared in the same file are checked.</li>
  *   <li>A {@code var} feature that subsets or redefines a {@code const} feature. Pilot:
  *       validateSubsettingConstantConformance. Only targets declared in the same file are checked.</li>
- *   <li>A {@code portion} that is also {@code var}. Pilot: validateFeaturePortionNotVariable.</li>
+ *   <li>A {@code portion} that is also {@code var} or {@code const} (KerML 7.3.4.2: "Portions cannot be variable or
+ *       constant"). Pilot: validateFeaturePortionNotVariable.</li>
  *   <li>A {@code var} feature outside an occurrence type (KerML 7.4.3, p. 41): owned by a package, a
  *       {@code datatype}, a plain {@code assoc}, or a {@code type} or {@code classifier} that specializes
  *       nothing. Pilot: validateFeatureIsVariable, "Must be owned by an occurrence type".</li>
@@ -285,10 +286,13 @@ final class FeatureDeclarationCheck {
                 case "var" -> run.contains("const") ? "const" : null;
                 default -> null;
             };
-            if (clash == null && ("var".equals(w) && run.contains("portion") || "portion".equals(w) && run.contains("var"))) {
+            boolean varOrConst = "var".equals(w) || "const".equals(w);
+            if (clash == null && (varOrConst && run.contains("portion")
+                || "portion".equals(w) && (run.contains("var") || run.contains("const")))) {
+                String other = "portion".equals(w) ? (run.contains("var") ? "var" : "const") : w;
                 errors.add(new SyntaxError(t.getLine(), t.getCharPositionInLine(),
-                    "'" + w + "': A portion cannot be variable. Drop var, or drop portion (KerML 7.3.4.2, "
-                        + "validateFeaturePortionNotVariable)", w));
+                    "'" + w + "': A portion cannot be variable. Portions cannot be var or const: drop " + other
+                        + ", or drop portion (KerML 7.3.4.2, validateFeaturePortionNotVariable)", w));
             }
             if (clash != null) {
                 errors.add(new SyntaxError(t.getLine(), t.getCharPositionInLine(),
