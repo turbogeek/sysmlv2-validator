@@ -54,6 +54,9 @@ final class MetadataCheck {
         ParseTreeWalker.DEFAULT.walk(new SysMLv2ParserBaseListener() {
             @Override
             public void enterEveryRule(ParserRuleContext ctx) {
+                if (ctx instanceof SysMLv2Parser.PrefixesContext pre) {
+                    hashBeforePrefix(pre, errors);
+                }
                 if (ctx instanceof SysMLv2Parser.MetadataAnnotationContext || ctx instanceof SysMLv2Parser.MetadataUsageContext
                     || ctx instanceof SysMLv2Parser.HashAnnotationContext) {
                     uses.add(ctx);
@@ -242,5 +245,25 @@ final class MetadataCheck {
 
     private static String unquote(String name) {
         return name.length() > 1 && name.startsWith("'") && name.endsWith("'") ? name.substring(1, name.length() - 1) : name;
+    }
+
+    /**
+     * KerML 7.4.13 (p. 70): "The user-defined keyword is placed immediately before the language-defined (reserved)
+     * keyword for the declaration". So {@code composite #part feature lamp;} is right and {@code #part composite
+     * feature lamp;} is not; the OMG Pilot 0.63.0 reports "no viable alternative at input 'composite'".
+     */
+    private static void hashBeforePrefix(SysMLv2Parser.PrefixesContext pre, List<SyntaxError> errors) {
+        String hash = null;
+        for (int i = 0; i < pre.getChildCount(); i++) {
+            if (pre.getChild(i) instanceof SysMLv2Parser.HashAnnotationContext h) {
+                hash = h.getText();
+            } else if (hash != null && pre.getChild(i) instanceof SysMLv2Parser.FeaturePrefixContext fp) {
+                Token at = fp.getStart();
+                errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                    "'" + at.getText() + "' must come before " + hash + ": a user-defined keyword goes right before the "
+                        + "reserved keyword, as in " + at.getText() + " " + hash + " feature (KerML 7.4.13)", at.getText()));
+                return;
+            }
+        }
     }
 }
