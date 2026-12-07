@@ -126,6 +126,7 @@ final class FeatureDeclarationCheck {
      * @param tokens the tokens it was parsed from
      * @return one error per problem
      */
+    @SuppressWarnings("unchecked")
     static List<SyntaxError> check(ParseTree tree, TokenStream tokens) {
         List<SyntaxError> errors = new ArrayList<>(exclusiveProperties(tokens));
 
@@ -139,6 +140,10 @@ final class FeatureDeclarationCheck {
         List<SysMLv2Parser.QualifiedNameContext> invocations = new ArrayList<>();
         Map<ParserRuleContext, Integer> returns = new HashMap<>();
         List<SysMLv2Parser.NameContext> arrows = new ArrayList<>();
+        Map<String, Integer> assocEnds = new HashMap<>();
+        List<Object[]> assocChecks = new ArrayList<>();
+        List<Object[]> qualifiedEnds = new ArrayList<>();
+        List<Object[]> naryConnectors = new ArrayList<>();
         Deque<Scope> stack = new ArrayDeque<>();
         Map<ParserRuleContext, Boolean> pushed = new HashMap<>();
 
@@ -197,6 +202,24 @@ final class FeatureDeclarationCheck {
                 }
                 if (ctx instanceof SysMLv2Parser.ConnectionEndContext end && end.expression() != null) {
                     connectorEnds.add(end.expression());
+                    qualifiedEnds.add(new Object[] {end.expression(), namedPath(stack)});
+                }
+                if ((ctx instanceof SysMLv2Parser.AssocDefinitionContext || ctx instanceof SysMLv2Parser.InteractionDefinitionContext)
+                        && ctx.getRuleContext(SysMLv2Parser.DeclarationNameContext.class, 0) != null) {
+                    // associations and interactions (which are associations too, KerML 7.4.10.2) link two or more things
+                    SysMLv2Parser.DeclarationNameContext dn = ctx.getRuleContext(SysMLv2Parser.DeclarationNameContext.class, 0);
+                    List<String> at = namedPath(stack);
+                    String name = unquote(dn.getText());
+                    assocEnds.put(join(at, name), endCount(ctx.getRuleContext(SysMLv2Parser.DefinitionBodyContext.class, 0), tokens));
+                    SysMLv2Parser.TypeRelationshipsContext tr = ctx.getRuleContext(SysMLv2Parser.TypeRelationshipsContext.class, 0);
+                    boolean hasSupers = tr != null && !tr.getText().isEmpty();
+                    if (!hasSupers && !prefixWords(ctx, tokens).contains("abstract")) {
+                        assocChecks.add(new Object[] {dn, join(at, name)});
+                    }
+                }
+                if (ctx instanceof SysMLv2Parser.ConnectorDefinitionContext con && con.LPAREN() != null
+                        && con.connectionEnd().size() > 2 && con.featureRelationships() != null) {
+                    naryConnectors.add(new Object[] {con, namedPath(stack)});
                 }
                 if (ctx instanceof SysMLv2Parser.FeatureRelationshipContext rel && rel.CHAINS() != null) {
                     chains.add(rel);
@@ -381,6 +404,53 @@ final class FeatureDeclarationCheck {
                 errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
                     "Couldn't resolve reference to Element '" + n + "': no function of that name is declared or "
                         + "imported" + hint + " (KerML 7.4.9)", n));
+            }
+        }
+        for (Object[] a : assocChecks) {
+            SysMLv2Parser.DeclarationNameContext dn = (SysMLv2Parser.DeclarationNameContext) a[0];
+            if (assocEnds.getOrDefault((String) a[1], 0) < 2) {
+                Token at = dn.getStart();
+                errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                    "Must have at least two related elements: the association '" + dn.getText()
+                        + "' needs two end features, one for each thing it links (KerML 7.4.5.1, "
+                        + "validateAssociationRelatedTypes)", dn.getText()));
+            }
+        }
+        for (Object[] c : naryConnectors) {
+            SysMLv2Parser.ConnectorDefinitionContext con = (SysMLv2Parser.ConnectorDefinitionContext) c[0];
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^:([A-Za-z_][A-Za-z0-9_]*)")
+                .matcher(con.featureRelationships().getText());
+            if (!m.find()) {
+                continue;
+            }
+            String type = resolve(m.group(1), (List<String>) c[1], assocEnds);
+            if (type != null && assocEnds.get(type) == 2) {
+                Token at = con.connectionEnd(2).getStart();
+                errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                    "Cannot have more than two ends: the connector is typed by the binary association '" + m.group(1)
+                        + "', so it links exactly two features (KerML 7.4.6.2, validateConnectorBinarySpecialization)",
+                    con.connectionEnd(2).getText()));
+            }
+        }
+        for (Object[] q : qualifiedEnds) {
+            ParserRuleContext end = (ParserRuleContext) q[0];
+            String text = end.getText();
+            int cut = text.lastIndexOf("::");
+            if (cut < 0 || !text.matches("[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)+")) {
+                continue;
+            }
+            List<String> scope = (List<String>) q[1];
+            String owner = resolve(text.substring(0, cut), scope, types);
+            if (owner == null) {
+                continue;
+            }
+            String inner = String.join("::", scope);
+            if (!(inner.equals(owner) || inner.startsWith(owner + "::"))) {
+                Token at = end.getStart();
+                errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                    "'" + text + "': Must be an accessible feature (use dot notation for nesting). '"
+                        + text.substring(cut + 2) + "' belongs to each " + text.substring(0, cut) + ", and this "
+                        + "connector is not inside one (KerML 7.4.6.1, validateSubsettingFeaturingTypes)", text));
             }
         }
         if (!userImports[0]) {
@@ -711,6 +781,43 @@ final class FeatureDeclarationCheck {
     private static String unquote(String name) {
         return name.length() > 1 && name.startsWith("'") && name.endsWith("'")
             ? name.substring(1, name.length() - 1) : name;
+    }
+
+    /** The names of the named scopes around a point, outermost first; unnamed scopes are skipped. */
+    private static List<String> namedPath(Deque<Scope> stack) {
+        List<String> names = new ArrayList<>();
+        for (java.util.Iterator<Scope> it = stack.descendingIterator(); it.hasNext(); ) {
+            Scope s = it.next();
+            if (s.name() != null && s.kind() != Kind.OTHER) {
+                for (String part : s.name().split("::")) {
+                    names.add(part);
+                }
+            }
+        }
+        return names;
+    }
+
+    /** The 'end' keywords directly in a body, not in nested bodies: the owned association ends. */
+    private static int endCount(SysMLv2Parser.DefinitionBodyContext body, TokenStream tokens) {
+        if (body == null || body.getStart() == null || body.getStop() == null) {
+            return 0;
+        }
+        int depth = 0;
+        int count = 0;
+        for (int i = body.getStart().getTokenIndex(); i <= body.getStop().getTokenIndex(); i++) {
+            Token t = tokens.get(i);
+            if (t.getChannel() != Token.DEFAULT_CHANNEL) {
+                continue;
+            }
+            if ("{".equals(t.getText())) {
+                depth++;
+            } else if ("}".equals(t.getText())) {
+                depth--;
+            } else if (depth == 1 && "end".equals(t.getText())) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static List<String> path(Deque<Scope> stack) {

@@ -264,6 +264,8 @@ class KerMLParserTest {
         String kerml = """
             package Interactions {
                 interaction Message {
+                    end feature sender;
+                    end feature receiver;
                 }
             }
             """;
