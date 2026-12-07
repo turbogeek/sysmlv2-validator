@@ -503,6 +503,7 @@ public class SysMLv2ParserFacade {
                 accepted.addAll(InheritedNameCheck.check(tree));
                 accepted.addAll(ClassifierKindCheck.check(tree));
                 accepted.addAll(FeatureDeclarationCheck.check(tree, tokens));
+                accepted.addAll(NamespaceAccessCheck.check(tree));
             }
             if (errors.isEmpty()) {
                 accepted.addAll(MissingTerminatorCheck.check(tree, tokens));
