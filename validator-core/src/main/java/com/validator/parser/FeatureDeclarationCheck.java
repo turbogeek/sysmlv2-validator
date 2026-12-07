@@ -208,6 +208,14 @@ final class FeatureDeclarationCheck {
                     declaredNames.add(unquote(u.name().getText()));
                     featureNames.add(unquote(u.name().getText()));
                 }
+                if (ctx instanceof SysMLv2Parser.QualifiedNameContext q && q.getStop() != null
+                        && q.getStop().getStopIndex() - q.getStart().getStartIndex() + 1 > q.getText().length()) {
+                    // the Pilot links 'A::  B' as one name with the space in it, and finds nothing
+                    Token at = q.getStart();
+                    errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                        "Couldn't resolve reference to '" + q.getText() + "': a qualified name is written without spaces or "
+                            + "line breaks around '::' (the Pilot reads the gap as part of the name)", q.getText()));
+                }
                 if (ctx instanceof SysMLv2Parser.FlowConnectionUsageContext flow) {
                     flowEnds.addAll(flow.expression());
                     if (flow.flowEndpoints() != null) {

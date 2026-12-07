@@ -77,6 +77,7 @@ class FeatureDeclarationTest {
         "struct Dock; struct H { feature d : Dock; binding Dock = d; }   | 'Dock' is a type",
         "struct Dk { in feature bay : Note [*]; } struct H { out feature hold : Note [*]; composite feature d : Dk; flow hold to d.bay; } | Cannot identify flow end (use dot notation)",
         "behavior S { composite step load { out c : Note [1]; } composite step sail { in c : Note [1]; } succession flow load.c to sail.cargo; } | Couldn't resolve reference to Feature 'cargo'",
+        "behavior C { composite step bump : FeatureReferencingPerformances::  FeatureWritePerformance; } | written without spaces",
         "struct Sh { out feature hold : Note [*]; } struct H { composite feature s : Sh; feature t : Sh; flow of n : Note from s.hold to t.bay; } | Couldn't resolve reference to Feature 'bay'",
     })
     @DisplayName("One error each")
