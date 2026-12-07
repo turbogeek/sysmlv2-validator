@@ -59,6 +59,13 @@ class FeatureDeclarationTest {
         "behavior M { in f : Note; } behavior Q :> M { inout f2 : Note; }  | compatible direction",
         "behavior M; behavior K { composite step a : M; succession a then b; } | Couldn't resolve reference to Feature 'b'",
         "behavior M; behavior K { composite step a : M; succession first a then a.nope; } | Couldn't resolve reference to Feature 'nope'",
+        "struct C { feature n : Note [*]; feature k : ScalarValues::Natural = size(n); } | Couldn't resolve reference to Element 'size'",
+        "struct C { feature n : Note [*]; feature k : ScalarValues::Natural = size(n); } | CollectionFunctions, SequenceFunctions",
+        "private import ScalarValues::*; feature x : Real = Halve(4.0);  | Couldn't resolve reference to Element 'Halve'",
+        "private import SequenceFunctions::isEmpty; feature n : Note [*]; feature k = size(n); | Couldn't resolve reference to Element 'size'",
+        "function V { in c : Note; return s : Note; return t : Note; }   | Only one return parameter is allowed",
+        "function D { in x : ScalarValues::Integer; return : ScalarValues::Integer; x * 2; } | without a final semicolon",
+        "predicate E { in n : ScalarValues::Integer; n % 2 == 0; }        | without a final semicolon",
     })
     @DisplayName("One error each")
     void rejected(String decl, String message) {
@@ -90,6 +97,13 @@ class FeatureDeclarationTest {
         "behavior M; behavior K { composite step a : M; composite step b : M; succession a then b; succession first a then b; }",
         "behavior M; behavior K { composite step a : M; step d : ControlPerformances::DecisionPerformance; succession :> d.outgoingHBLink first d then a; }",
         "behavior M; behavior K { composite step a : M; composite step b : M; succession s first a then b; } behavior K2 :> K { composite step c : M; succession c then a; }",
+        "private import SequenceFunctions::*; struct C { feature n : Note [*]; feature k : ScalarValues::Natural = size(n); }",
+        "private import SequenceFunctions::size; feature n : Note [*]; feature k = size(n);",
+        "struct C { feature n : Note [*]; feature k : ScalarValues::Natural = SequenceFunctions::size(n); }",
+        "function Halve { in x : ScalarValues::Real; return : ScalarValues::Real; x / 2 } feature h = Halve(4.0);",
+        "predicate IsEven { in n : ScalarValues::Integer; n % 2 == 0 } expr e : IsEven { in n = 10; } feature b = IsEven(3);",
+        "function V { in c : Note; return s : Note; } function W :> V { in c : Note; return s2 : Note; }",
+        "struct T { feature a : ScalarValues::Integer; inv { a >= 0 } inv false { a > 9 } bool small { a < 3 } }",
     })
     @DisplayName("Declarations the Pilot accepts: no error")
     void accepted(String decl) {

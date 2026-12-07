@@ -71,6 +71,9 @@ final class FeatureDeclarationCheck {
 
     private static final Set<String> LIBRARY_NAMES = loadLibraryNames();
 
+    /** The members of each Kernel Library package, by package name: what an import of that package makes visible. */
+    private static final Map<String, Set<String>> LIBRARY_MEMBERS = loadLibraryMembers();
+
     private enum Kind { NAMESPACE, TYPE, FEATURE, OTHER }
 
     /**
@@ -132,6 +135,9 @@ final class FeatureDeclarationCheck {
         List<ParserRuleContext> connectorEnds = new ArrayList<>();
         List<Use> uses = new ArrayList<>();
         boolean[] userImports = {false};
+        Set<String> imported = new HashSet<>();
+        List<SysMLv2Parser.QualifiedNameContext> invocations = new ArrayList<>();
+        Map<ParserRuleContext, Integer> returns = new HashMap<>();
         Deque<Scope> stack = new ArrayDeque<>();
         Map<ParserRuleContext, Boolean> pushed = new HashMap<>();
 
@@ -143,7 +149,41 @@ final class FeatureDeclarationCheck {
                     int i = target.indexOf("::");
                     if (!LIBRARY_PACKAGES.contains(i < 0 ? target : target.substring(0, i))) {
                         userImports[0] = true;
+                    } else if (i < 0) {
+                        // An import of a whole package: its members are still named with the package name.
+                        imported.add(target);
+                    } else if (target.endsWith("::*") && target.indexOf("::") == target.length() - 3) {
+                        imported.addAll(LIBRARY_MEMBERS.getOrDefault(target.substring(0, i), Set.of()));
+                    } else if (target.endsWith("::**") || target.lastIndexOf("::") != i) {
+                        userImports[0] = true;
+                    } else {
+                        imported.add(target.substring(i + 2).replace("'", ""));
                     }
+                }
+                if (ctx instanceof SysMLv2Parser.ReturnFeatureContext ret) {
+                    ParserRuleContext body = enclosingBody(ret);
+                    int count = returns.merge(body, 1, Integer::sum);
+                    if (count == 2) {
+                        Token at = ret.getStart();
+                        errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                            "Only one return parameter is allowed: a function has exactly one result parameter "
+                                + "(KerML 7.4.8.1, validateFunctionResultParameterMembership)", "return"));
+                    }
+                }
+                if (ctx instanceof SysMLv2Parser.ExpressionStatementContext st && st.SEMICOLON() != null) {
+                    Token at = st.SEMICOLON().getSymbol();
+                    errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                        "extraneous input ';': a result expression is written without a final semicolon "
+                            + "(KerML 7.4.8.2, p. 55)", ";"));
+                }
+                if (ctx instanceof SysMLv2Parser.InvocationExpressionContext inv) {
+                    invocations.add(inv.qualifiedName());
+                }
+                if (ctx instanceof SysMLv2Parser.PrimaryExpressionContext prim && prim.baseExpression().nameExpression() != null
+                        && !prim.sequenceSuffix().isEmpty() && prim.sequenceSuffix(0).LPAREN() != null
+                        && prim.sequenceSuffix(0).ARROW() == null && prim.sequenceSuffix(0).DOT() == null) {
+                    // 'size(n)' parses as a name followed by an invocation suffix
+                    invocations.add(prim.baseExpression().nameExpression().qualifiedName());
                 }
                 if (ctx instanceof SysMLv2Parser.DeclarationNameContext d && d.name() != null) {
                     declaredNames.add(unquote(d.name().getText()));
@@ -319,6 +359,24 @@ final class FeatureDeclarationCheck {
                         break;
                     }
                 }
+            }
+        }
+        if (!userImports[0]) {
+            for (SysMLv2Parser.QualifiedNameContext inv : invocations) {
+                String n = unquote(inv.getText());
+                if (n.contains("::") || declaredNames.contains(n) || imported.contains(n)) {
+                    continue;
+                }
+                Token at = inv.getStart();
+                List<String> homes = LIBRARY_MEMBERS.entrySet().stream().filter(e -> e.getValue().contains(n))
+                    .map(Map.Entry::getKey).sorted().toList();
+                // A sequence function is the usual meaning of a name the collection functions share
+                String pick = homes.contains("SequenceFunctions") ? "SequenceFunctions" : homes.isEmpty() ? null : homes.get(0);
+                String hint = pick == null ? "" : ". The library declares it in " + String.join(", ", homes)
+                    + ": write " + pick + "::" + n + ", or import that package, as in 'private import " + pick + "::*;'";
+                errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                    "Couldn't resolve reference to Element '" + n + "': no function of that name is declared or "
+                        + "imported" + hint + " (KerML 7.4.9)", n));
             }
         }
         return errors;
@@ -504,6 +562,34 @@ final class FeatureDeclarationCheck {
             throw new UncheckedIOException(e);
         }
         return names;
+    }
+
+    /** The innermost body around a member: the rule whose name ends in Body. */
+    private static ParserRuleContext enclosingBody(ParserRuleContext ctx) {
+        ParserRuleContext p = ctx.getParent();
+        while (p != null && !SysMLv2Parser.ruleNames[p.getRuleIndex()].endsWith("Body")) {
+            p = p.getParent();
+        }
+        return p == null ? ctx : p;
+    }
+
+    private static Map<String, Set<String>> loadLibraryMembers() {
+        Map<String, Set<String>> members = new HashMap<>();
+        try (InputStream in = FeatureDeclarationCheck.class.getResourceAsStream("kerml-library-members.txt")) {
+            if (in == null) {
+                return members;
+            }
+            BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+            for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                int i = line.indexOf("::");
+                if (!line.startsWith("#") && i > 0) {
+                    members.computeIfAbsent(line.substring(0, i), k -> new HashSet<>()).add(line.substring(i + 2).trim());
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return members;
     }
 
     /** Resolves a name the way an enclosing scope would see it: innermost namespace first, then outward. */
