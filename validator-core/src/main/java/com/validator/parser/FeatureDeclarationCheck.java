@@ -50,7 +50,9 @@ import java.util.Set;
  *       direction differs from the parameter at the same position (KerML 7.4.7.2, p. 52: "The redefining parameters
  *       shall have the same direction"). Pilot: validateRedefinitionDirectionConformance.</li>
  *   <li>A succession or connector end naming a feature declared nowhere ({@code succession mix then bake;} with no
- *       {@code bake}), under the same conditions as the feature chain check. Pilot: "Couldn't resolve reference".</li>
+ *       {@code bake}), or naming a type instead of a feature ({@code connector :InsideOf from Dock to home;} where
+ *       {@code Dock} is a struct), under the same conditions as the feature chain check. Pilot: "Couldn't resolve
+ *       reference to Feature".</li>
  * </ul>
  */
 final class FeatureDeclarationCheck {
@@ -132,6 +134,8 @@ final class FeatureDeclarationCheck {
 
         Map<String, TypeDecl> types = new HashMap<>();
         Set<String> declaredNames = new HashSet<>();
+        Set<String> typeNames = new HashSet<>();
+        Set<String> featureNames = new HashSet<>();
         List<ParserRuleContext> chains = new ArrayList<>();
         List<ParserRuleContext> connectorEnds = new ArrayList<>();
         List<Use> uses = new ArrayList<>();
@@ -199,6 +203,7 @@ final class FeatureDeclarationCheck {
                 }
                 if (ctx instanceof SysMLv2Parser.UsageNameContext u && u.name() != null) {
                     declaredNames.add(unquote(u.name().getText()));
+                    featureNames.add(unquote(u.name().getText()));
                 }
                 if (ctx instanceof SysMLv2Parser.ConnectionEndContext end && end.expression() != null) {
                     connectorEnds.add(end.expression());
@@ -231,6 +236,9 @@ final class FeatureDeclarationCheck {
                 List<String> enclosing = path(stack);
                 String name = nameOf(ctx);
                 Scope owner = stack.peek();
+                if (name != null) {
+                    (kind == Kind.TYPE ? typeNames : featureNames).add(name);
+                }
                 if (kind == Kind.TYPE && name != null && enclosing != null) {
                     List<String> supers = new ArrayList<>();
                     SysMLv2Parser.TypeRelationshipsContext rels =
@@ -375,6 +383,14 @@ final class FeatureDeclarationCheck {
             for (ParserRuleContext end : connectorEnds) {
                 String text = end.getText();
                 if (!text.matches("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*")) {
+                    continue;
+                }
+                if (!text.contains(".") && typeNames.contains(text) && !featureNames.contains(text) && !LIBRARY_NAMES.contains(text)) {
+                    Token at = end.getStart();
+                    errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                        "Couldn't resolve reference to Feature '" + text + "': '" + text + "' is a type, and a connector "
+                            + "or succession end names a feature (KerML 7.4.6.1). Declare a feature of type '" + text
+                            + "' and connect that", text));
                     continue;
                 }
                 for (String n : text.split("\\.")) {
