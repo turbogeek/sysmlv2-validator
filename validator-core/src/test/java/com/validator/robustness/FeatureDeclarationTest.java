@@ -13,9 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * KerML 7.3.4.2, 7.3.4.4 and 7.3.4.6: feature declarations the OMG Pilot 0.63.0 rejects. Each rejected case is one
+ * KerML 7.3.4.2, 7.3.4.4, 7.3.4.6 and 7.4.3: feature declarations the OMG Pilot 0.63.0 rejects. Each rejected case is one
  * the Pilot reports (syntax error, validateFeatureChainingFeatureNotOne, a linking error, or
- * validateSubsettingUniquenessConformance); each accepted case passes the Pilot.
+ * validateSubsettingUniquenessConformance, validateSubsettingConstantConformance,
+ * validateFeaturePortionNotVariable or validateFeatureIsVariable); each accepted case passes the Pilot.
  */
 @DisplayName("KerML feature declarations the Pilot rejects")
 class FeatureDeclarationTest {
@@ -44,6 +45,14 @@ class FeatureDeclarationTest {
         "struct C { feature s : Note [*]; feature o : Note [*] nonunique subsets s; } | cannot be nonunique",
         "struct C :> Choir { feature redefines song nonunique; }        | cannot be nonunique",
         "struct C { feature o : Note [*] nonunique :> Choir::song; }    | cannot be nonunique",
+        "struct C { const feature n : Note; var feature m : Note :> n; } | must be constant",
+        "struct C { const feature n : Note; } struct D :> C { var feature :>> n; } | must be constant",
+        "struct C { portion var feature p : C [*]; }                    | A portion cannot be variable",
+        "struct C { var portion feature p : C [*]; }                    | A portion cannot be variable",
+        "datatype R { var feature n : ScalarValues::Real; }             | Must be owned by an occurrence type",
+        "var feature n : ScalarValues::Real;                            | Must be owned by an occurrence type",
+        "classifier G { var feature n : ScalarValues::Real; }           | Must be owned by an occurrence type",
+        "assoc A { end feature a : Note; end feature b : Note; var feature n : Note; } | Must be owned by an occurrence type",
     })
     @DisplayName("One error each")
     void rejected(String decl, String message) {
@@ -64,6 +73,12 @@ class FeatureDeclarationTest {
         "struct C :> Choir { feature redefines hum nonunique; }",
         "struct C :> Choir { feature o : Note [0..4] :> song; }",
         "struct C { feature readings : ScalarValues::Real [*] ordered nonunique; }",
+        "struct C { const feature n : Note; feature m : Note :> n; const feature k : Note :> n; }",
+        "struct C { var feature on : ScalarValues::Boolean; portion feature w : C [*] :> timeSlices { const feature redefines on = true; } }",
+        "struct C { var feature n : Note; feature opening : Note :> n; }",
+        "assoc struct A { end feature a : Note; end feature b : Note; var feature n : Note; }",
+        "behavior H { var feature n : Note; } class K { var feature n : Note; }",
+        "struct C { portion feature kid : C [1] :> timeSlices; portion feature at10 : C [1] :> snapshots; }",
     })
     @DisplayName("Declarations the Pilot accepts: no error")
     void accepted(String decl) {
