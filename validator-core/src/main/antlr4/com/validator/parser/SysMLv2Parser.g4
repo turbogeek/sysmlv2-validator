@@ -1609,8 +1609,8 @@ equalityExpression
     ;
 
 classificationExpression
-    : rangeExpression ((HASTYPE | ISTYPE | AT_SIGN | META | AS) qualifiedName)?
-    | (HASTYPE | ISTYPE | AT_SIGN) qualifiedName
+    : rangeExpression ((HASTYPE | ISTYPE | AT_SIGN AT_SIGN | AT_SIGN | META | AS) qualifiedName)?
+    | (HASTYPE | ISTYPE | AT_SIGN AT_SIGN | AT_SIGN) qualifiedName
     ;
 
 rangeExpression

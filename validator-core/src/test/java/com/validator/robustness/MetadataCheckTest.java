@@ -46,6 +46,7 @@ class MetadataCheckTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {
         "package A { metaclass Checked; struct Ann { @Checked; } }",
+        "package A { private import ScalarValues::*; metaclass Reviewed; struct Recipe { @Reviewed; } feature r : Boolean = Recipe @@ Reviewed; }",
         "package A { private import ScalarValues::*; metaclass Costume { feature theme : String; } struct Heron { @Costume { theme = \"frog\"; } } }",
         "package A { private import ScalarValues::*; metaclass Costume { feature theme : String; } struct Heron { metadata Costume { redefines theme = \"frog\"; } } }",
         "package A { metaclass DanceStep { subsets annotatedElement : KerML::Behavior; subsets annotatedElement : KerML::Step; } behavior Hop { @DanceStep; } }",
