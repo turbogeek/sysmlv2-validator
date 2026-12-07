@@ -24,7 +24,7 @@ action def Workflow {
     then step3;
 
     // Flow connections
-    succession step1 then step2;
+    succession first step1 then step2;
     flow step1.result1 to step2.input2;
     flow step2.result2 to step3.input3;
 }

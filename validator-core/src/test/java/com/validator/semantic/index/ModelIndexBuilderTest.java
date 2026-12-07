@@ -170,18 +170,27 @@ class ModelIndexBuilderTest {
         assertEquals(List.of(List.of("self")), owned.get(1).redefines);
         assertNull(owned.get(2).effectiveName(), "an invariant has no name");
 
-        // In SysML these words are not reserved: a feature may be called 'feature'
-        assertTrue(build(source.replace("inv { true }", ""), "model.sysml").containsKey("K::A::feature"));
+        // In SysML 'feature' is not reserved: an attribute may be called 'feature'
+        // (KerML declaration words such as 'classifier' are not SysML, so the SysML model uses 'part def')
+        String sysml = """
+            package K {
+                part def A {
+                    attribute feature : A;
+                }
+            }
+            """;
+        assertTrue(build(sysml, "model.sysml").containsKey("K::A::feature"));
     }
 
     @Test
     @DisplayName("'succession a then b;' does not declare a member named a")
     void successionSourceIsNotADeclaration() {
+        // 'succession a then b' with no 'first' is KerML; in a .sysml file the Pilot reports a syntax error
         Map<String, IndexedElement> e = build("""
             package P {
-                action def A { action done; succession self then done; succession s first done then done; }
+                behavior A { step done; succession self then done; succession s first done then done; }
             }
-            """);
+            """, "test.kerml");
         assertFalse(e.containsKey("P::A::self"), e.keySet().toString());
         assertTrue(e.containsKey("P::A::s"), "a named succession with endpoints keeps its name");
     }

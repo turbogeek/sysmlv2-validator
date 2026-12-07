@@ -35,6 +35,14 @@ class MetadataCheckTest {
         "package R { metaclass DanceStep { subsets annotatedElement : KerML::Behavior; } struct Options { @DanceStep; } } | Cannot annotate Structure",
         "package R { metaclass DanceStep { subsets annotatedElement : KerML::Behavior; } struct Options; metadata DanceStep about Options; } | Cannot annotate Structure",
         "package R { metaclass <dance> DanceStep { subsets annotatedElement : KerML::Behavior; } #dance struct Options; } | Cannot annotate Structure",
+        "package R { metaclass <m> M; struct O { #m composite feature f; } } | 'composite' must come before #m",
+        "package R { metaclass <m> M; struct O { #m abstract feature f; } } | 'abstract' must come before #m",
+        "package R { metaclass <m> M; struct O { #m in feature f; } } | 'in' must come before #m",
+        "package R { metaclass <m> M; behavior O { #m var feature f; } } | 'var' must come before #m",
+        "package R { metaclass <m> M; struct O { #m end feature f; } } | 'end' must come before #m",
+        "package R { metaclass <m> M; struct O { #m derived feature f; } } | 'derived' must come before #m",
+        "package R { metaclass <m> M; struct O { #m portion feature f; } } | 'portion' must come before #m",
+        "package R { metaclass <m> M; #m abstract struct S; } | 'abstract' must come before #m",
     })
     @DisplayName("One error each")
     void rejected(String source, String message) {
@@ -51,6 +59,8 @@ class MetadataCheckTest {
         "package A { private import ScalarValues::*; metaclass Costume { feature theme : String; } struct Heron { metadata Costume { redefines theme = \"frog\"; } } }",
         "package A { metaclass DanceStep { subsets annotatedElement : KerML::Behavior; subsets annotatedElement : KerML::Step; } behavior Hop { @DanceStep; } }",
         "package A { metaclass <guest> GuestTag; #guest struct Ann; }",
+        "package A { metaclass <m> M; struct O { composite #m feature f; abstract #m feature g; in #m feature h; #m #m feature k; } }",
+        "package A { metaclass <m> M; abstract #m struct S; }",
         "package A { metaclass Checked; struct Frog; metadata Checked about Frog; }",
         "package A { metaclass Tested; behavior Cornbread { @Tested; } package Box { public import A::*[@Tested]; } }",
         "package A { private import ScalarValues::*; metaclass Base { feature theme : String; } metaclass Costume :> Base; struct Heron { @Costume { theme = \"frog\"; } } }",
