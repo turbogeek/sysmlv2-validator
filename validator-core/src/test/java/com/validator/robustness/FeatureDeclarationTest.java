@@ -66,6 +66,11 @@ class FeatureDeclarationTest {
         "function V { in c : Note; return s : Note; return t : Note; }   | Only one return parameter is allowed",
         "function D { in x : ScalarValues::Integer; return : ScalarValues::Integer; x * 2; } | without a final semicolon",
         "predicate E { in n : ScalarValues::Integer; n % 2 == 0; }        | without a final semicolon",
+        "assoc Solo { end feature only : Note; }                         | Must have at least two related elements",
+        "assoc Empty;                                                    | Must have at least two related elements",
+        "assoc T { end feature l : Note; end feature r : Note; } struct K { feature a : Note; feature b : Note; feature c : Note; connector t : T (a, b, c); } | Cannot have more than two ends",
+        "assoc T { end feature l : Note; end feature r : Note; } struct E { feature a : Note; } struct O { feature b : Note; } struct K { feature b : Note; connector t : T from E::a to b; } | Must be an accessible feature",
+        "interaction Shake;                                              | Must have at least two related elements",
         "struct C { feature n : Note [*]; inv { n->forAll { in x : Note; true } } } | Couldn't resolve reference to Element 'forAll'",
     })
     @DisplayName("One error each")
@@ -107,6 +112,12 @@ class FeatureDeclarationTest {
         "struct T { feature a : ScalarValues::Integer; inv { a >= 0 } inv false { a > 9 } bool small { a < 3 } }",
         "private import ControlFunctions::forAll; struct C { feature n : Note [*]; inv { n->forAll { in x : Note; true } } }",
         "private import ControlFunctions::*; struct C { feature n : Note [*]; feature m : Note [*] = n->select { in x : Note; true }; }",
+        "abstract assoc A { end feature only : Note; }",
+        "assoc T { end feature l : Note; end feature r : Note; } assoc T2 :> T;",
+        "assoc struct T { end [0..1] feature l : Note; end [0..1] feature r : Note; var feature n : ScalarValues::Natural; }",
+        "assoc N { end feature a : Note; end feature b : Note; end feature c : Note; } struct K { feature x : Note; feature y : Note; feature z : Note; connector n : N (x, y, z); }",
+        "assoc T { end feature l : Note; end feature r : Note; } struct K { feature a : Note; feature b : Note; connector t : T (l ::> a, r ::> b); connector : T from a to b; binding a = b; }",
+        "assoc T { end feature l : Note; end feature r : Note; } struct K { feature a : Note; feature b : Note; struct In { connector t : T from K::a to K::b; } }",
     })
     @DisplayName("Declarations the Pilot accepts: no error")
     void accepted(String decl) {

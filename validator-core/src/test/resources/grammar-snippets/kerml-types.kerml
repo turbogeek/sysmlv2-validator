@@ -13,12 +13,12 @@ package KermlTypes {
     datatype Measure;
     class Vehicle specializes Base;
     struct Frame;
-    assoc Link;
-    assoc struct Bond;
+    assoc Link { end feature a; end feature b; }
+    assoc struct Bond { end feature a; end feature b; }
     behavior Drive;
     function Speed;
     predicate IsFast;
-    interaction Handshake;
+    interaction Handshake { end feature a; end feature b; }
     metaclass Marker;
     classifier Either unions Base, Other;
     classifier Both intersects Base, Other;
