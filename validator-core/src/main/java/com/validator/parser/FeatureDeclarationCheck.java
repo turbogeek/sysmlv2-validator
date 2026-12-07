@@ -39,6 +39,13 @@ import java.util.Set;
  *   <li>A {@code nonunique} feature that subsets or redefines a unique feature (KerML 7.3.4.4, p. 36: "If a
  *       subsetted feature is unique, then the subsetting feature must not be specified as non-unique"). Pilot:
  *       validateSubsettingUniquenessConformance. Only targets declared in the same file are checked.</li>
+ *   <li>A {@code var} feature that subsets or redefines a {@code const} feature. Pilot:
+ *       validateSubsettingConstantConformance. Only targets declared in the same file are checked.</li>
+ *   <li>A {@code portion} that is also {@code var} or {@code const} (KerML 7.3.4.2: "Portions cannot be variable or
+ *       constant"). Pilot: validateFeaturePortionNotVariable.</li>
+ *   <li>A {@code var} feature outside an occurrence type (KerML 7.4.3, p. 41): owned by a package, a
+ *       {@code datatype}, a plain {@code assoc}, or a {@code type} or {@code classifier} that specializes
+ *       nothing. Pilot: validateFeatureIsVariable, "Must be owned by an occurrence type".</li>
  * </ul>
  */
 final class FeatureDeclarationCheck {
@@ -61,15 +68,32 @@ final class FeatureDeclarationCheck {
 
     private enum Kind { NAMESPACE, TYPE, FEATURE, OTHER }
 
-    private record Scope(Kind kind, String name) {
+    /**
+     * An enclosing declaration.
+     *
+     * @param kind what it declares
+     * @param name its name, or null
+     * @param occurrence TRUE for an occurrence type, FALSE for a type that cannot be one, null when unknown
+     */
+    private record Scope(Kind kind, String name, Boolean occurrence) {
+    }
+
+    /**
+     * What the checks need to know about a feature declared in a type.
+     *
+     * @param nonunique whether it is declared nonunique
+     * @param constant whether it is declared const
+     */
+    private record Flags(boolean nonunique, boolean constant) {
     }
 
     /** A type declared in the file: where it is, what it specializes, and its own features by name. */
-    private record TypeDecl(List<String> enclosing, List<String> supers, Map<String, Boolean> features) {
+    private record TypeDecl(List<String> enclosing, List<String> supers, Map<String, Flags> features) {
     }
 
-    /** A nonunique feature's subsetting or redefinition, to check once all types are known. */
-    private record Use(String owner, List<String> scope, String target, boolean redefines, Token at) {
+    /** A nonunique or variable feature's subsetting or redefinition, to check once all types are known. */
+    private record Use(String owner, List<String> scope, String target, boolean redefines, Token at,
+                       boolean nonunique, boolean variable) {
     }
 
     private FeatureDeclarationCheck() {
@@ -135,13 +159,15 @@ final class FeatureDeclarationCheck {
                 if (kind == Kind.FEATURE && owner != null && owner.kind() == Kind.TYPE && enclosing != null) {
                     String ownerPath = String.join("::", enclosing);
                     boolean nonunique = hasOwnToken(ctx, SysMLv2Lexer.NONUNIQUE);
+                    Set<String> prefix = prefixWords(ctx, tokens);
+                    boolean variable = prefix.contains("var");
                     TypeDecl decl = types.get(ownerPath);
                     if (decl != null && name != null) {
-                        decl.features().put(name, nonunique);
+                        decl.features().put(name, new Flags(nonunique, prefix.contains("const")));
                     }
                     SysMLv2Parser.FeatureRelationshipsContext rels =
                         ctx.getRuleContext(SysMLv2Parser.FeatureRelationshipsContext.class, 0);
-                    if (nonunique && rels != null) {
+                    if ((nonunique || variable) && rels != null) {
                         for (SysMLv2Parser.FeatureRelationshipContext rel : rels.featureRelationship()) {
                             SysMLv2Parser.TypeRelationshipContext tr = rel.typeRelationship();
                             if (tr == null) {
@@ -154,12 +180,23 @@ final class FeatureDeclarationCheck {
                                 continue;
                             }
                             for (ParserRuleContext target : targetContexts(clause)) {
-                                uses.add(new Use(ownerPath, enclosing, target.getText(), redefines, target.getStart()));
+                                uses.add(new Use(ownerPath, enclosing, target.getText(), redefines, target.getStart(),
+                                    nonunique, variable));
                             }
                         }
                     }
                 }
-                stack.push(new Scope(kind, name));
+                if (kind == Kind.FEATURE && prefixWords(ctx, tokens).contains("var")
+                    && (owner == null || owner.kind() == Kind.NAMESPACE
+                        || owner.kind() == Kind.TYPE && Boolean.FALSE.equals(owner.occurrence()))) {
+                    Token at = ctx.getStart();
+                    errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                        "'" + (name == null ? "var feature" : name) + "': Must be owned by an occurrence type. A var "
+                            + "feature belongs in a class, struct, behavior or other occurrence type, not in a "
+                            + "package, datatype or plain assoc (KerML 7.4.3, validateFeatureIsVariable)",
+                        name == null ? "var" : name));
+                }
+                stack.push(new Scope(kind, name, kind == Kind.TYPE ? occurrence(ctx) : null));
                 pushed.put(ctx, Boolean.TRUE);
             }
 
@@ -206,8 +243,18 @@ final class FeatureDeclarationCheck {
             if (use.target().contains(".")) {
                 continue;
             }
-            Boolean targetNonunique = findFeature(use, types);
-            if (Boolean.FALSE.equals(targetNonunique)) {
+            Flags target = findFeature(use, types);
+            if (target == null) {
+                continue;
+            }
+            if (use.variable() && target.constant()) {
+                Token at = use.at();
+                errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                    "'" + use.target() + "': Subsetting/redefining feature must be constant if subsetted/redefined "
+                        + "feature is constant. A var feature cannot subset or redefine the const feature '"
+                        + use.target() + "' (KerML 7.3.4.2, validateSubsettingConstantConformance)", use.target()));
+            }
+            if (use.nonunique() && !target.nonunique()) {
                 Token at = use.at();
                 errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
                     "'" + use.target() + "': Subsetting/redefining feature cannot be nonunique if subsetted/redefined "
@@ -239,6 +286,14 @@ final class FeatureDeclarationCheck {
                 case "var" -> run.contains("const") ? "const" : null;
                 default -> null;
             };
+            boolean varOrConst = "var".equals(w) || "const".equals(w);
+            if (clash == null && (varOrConst && run.contains("portion")
+                || "portion".equals(w) && (run.contains("var") || run.contains("const")))) {
+                String other = "portion".equals(w) ? (run.contains("var") ? "var" : "const") : w;
+                errors.add(new SyntaxError(t.getLine(), t.getCharPositionInLine(),
+                    "'" + w + "': A portion cannot be variable. Portions cannot be var or const: drop " + other
+                        + ", or drop portion (KerML 7.3.4.2, validateFeaturePortionNotVariable)", w));
+            }
             if (clash != null) {
                 errors.add(new SyntaxError(t.getLine(), t.getCharPositionInLine(),
                     "no viable alternative at input '" + w + "': a feature cannot be both " + clash + " and " + w
@@ -253,7 +308,7 @@ final class FeatureDeclarationCheck {
      * Whether the target feature is nonunique: TRUE or FALSE when it is found among the features of the owning type
      * (subsets only), its general types declared in the file, or the type a qualified name names; null otherwise.
      */
-    private static Boolean findFeature(Use use, Map<String, TypeDecl> types) {
+    private static Flags findFeature(Use use, Map<String, TypeDecl> types) {
         String target = use.target();
         if (target.contains("::")) {
             int i = target.lastIndexOf("::");
@@ -263,7 +318,7 @@ final class FeatureDeclarationCheck {
         return inherited(use.owner(), target, types, !use.redefines());
     }
 
-    private static Boolean inherited(String typePath, String name, Map<String, TypeDecl> types, boolean includeSelf) {
+    private static Flags inherited(String typePath, String name, Map<String, TypeDecl> types, boolean includeSelf) {
         Deque<String> todo = new ArrayDeque<>();
         Set<String> seen = new HashSet<>();
         todo.push(typePath);
@@ -289,6 +344,36 @@ final class FeatureDeclarationCheck {
             }
         }
         return null;
+    }
+
+    /**
+     * The feature property keywords in front of a feature declaration ({@code var}, {@code const}, {@code portion},
+     * ...), whether the parser put them inside the declaration's rule or in an enclosing one.
+     */
+    private static Set<String> prefixWords(ParserRuleContext ctx, TokenStream tokens) {
+        Set<String> words = new HashSet<>();
+        int start = ctx.getStart().getTokenIndex();
+        for (int i = start - 1; i >= 0; i--) {
+            Token t = tokens.get(i);
+            if (t.getChannel() != Token.DEFAULT_CHANNEL) {
+                continue;
+            }
+            if (!PREFIX_WORDS.contains(t.getText())) {
+                break;
+            }
+            words.add(t.getText());
+        }
+        for (int i = start; i < tokens.size(); i++) {
+            Token t = tokens.get(i);
+            if (t.getChannel() != Token.DEFAULT_CHANNEL) {
+                continue;
+            }
+            if (!PREFIX_WORDS.contains(t.getText())) {
+                break;
+            }
+            words.add(t.getText());
+        }
+        return words;
     }
 
     /** True when the feature declaration itself (not its body) has the given token. */
@@ -373,6 +458,23 @@ final class FeatureDeclarationCheck {
             return null;
         }
         return Kind.OTHER;
+    }
+
+    /** Whether a type declaration is an occurrence type: TRUE, FALSE, or null when it depends on its supertypes. */
+    private static Boolean occurrence(ParserRuleContext ctx) {
+        if (ctx instanceof SysMLv2Parser.DatatypeDefinitionContext) {
+            return Boolean.FALSE;
+        }
+        if (ctx instanceof SysMLv2Parser.AssocDefinitionContext) {
+            return hasOwnToken(ctx, SysMLv2Lexer.ASSOC_STRUCT) || hasOwnToken(ctx, SysMLv2Lexer.STRUCT);
+        }
+        if (ctx instanceof SysMLv2Parser.TypeDefinitionContext
+            || ctx instanceof SysMLv2Parser.ClassifierDefinitionContext) {
+            SysMLv2Parser.TypeRelationshipsContext rels =
+                ctx.getRuleContext(SysMLv2Parser.TypeRelationshipsContext.class, 0);
+            return rels == null || rels.typeRelationship().isEmpty() ? Boolean.FALSE : null;
+        }
+        return Boolean.TRUE;
     }
 
     private static boolean hasBody(ParserRuleContext ctx) {
