@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * KerML 7.3.4.2, 7.3.4.4, 7.3.4.6 and 7.4.3: feature declarations the OMG Pilot 0.63.0 rejects. Each rejected case is one
+ * KerML 7.3.4.2, 7.3.4.4, 7.3.4.6, 7.4.3, 7.4.6 and 7.4.7.2: feature declarations the OMG Pilot 0.63.0 rejects. Each rejected case is one
  * the Pilot reports (syntax error, validateFeatureChainingFeatureNotOne, a linking error, or
  * validateSubsettingUniquenessConformance, validateSubsettingConstantConformance,
  * validateFeaturePortionNotVariable or validateFeatureIsVariable); each accepted case passes the Pilot.
@@ -54,6 +54,11 @@ class FeatureDeclarationTest {
         "var feature n : ScalarValues::Real;                            | Must be owned by an occurrence type",
         "classifier G { var feature n : ScalarValues::Real; }           | Must be owned by an occurrence type",
         "assoc A { end feature a : Note; end feature b : Note; var feature n : Note; } | Must be owned by an occurrence type",
+        "behavior M { in f : Note; } behavior Q :> M { out f : Note; }   | compatible direction",
+        "behavior M { in f : Note; out g : Note; } behavior Q :> M { in f : Note; in g : Note; } | compatible direction",
+        "behavior M { in f : Note; } behavior Q :> M { inout f2 : Note; }  | compatible direction",
+        "behavior M; behavior K { composite step a : M; succession a then b; } | Couldn't resolve reference to Feature 'b'",
+        "behavior M; behavior K { composite step a : M; succession first a then a.nope; } | Couldn't resolve reference to Feature 'nope'",
     })
     @DisplayName("One error each")
     void rejected(String decl, String message) {
@@ -80,6 +85,11 @@ class FeatureDeclarationTest {
         "assoc struct A { end feature a : Note; end feature b : Note; var feature n : Note; }",
         "behavior H { var feature n : Note; } class K { var feature n : Note; }",
         "struct C { portion feature kid : C [1] :> timeSlices; portion feature at10 : C [1] :> snapshots; }",
+        "behavior M { in f : Note; out g : Note; } behavior Q :> M { in f2 : Note; }",
+        "behavior M { in f : Note; } behavior Q :> M { out g : Note redefines f; }",
+        "behavior M; behavior K { composite step a : M; composite step b : M; succession a then b; succession first a then b; }",
+        "behavior M; behavior K { composite step a : M; step d : ControlPerformances::DecisionPerformance; succession :> d.outgoingHBLink first d then a; }",
+        "behavior M; behavior K { composite step a : M; composite step b : M; succession s first a then b; } behavior K2 :> K { composite step c : M; succession c then a; }",
     })
     @DisplayName("Declarations the Pilot accepts: no error")
     void accepted(String decl) {
