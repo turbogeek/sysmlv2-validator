@@ -72,6 +72,9 @@ class FeatureDeclarationTest {
         "assoc T { end feature l : Note; end feature r : Note; } struct E { feature a : Note; } struct O { feature b : Note; } struct K { feature b : Note; connector t : T from E::a to b; } | Must be an accessible feature",
         "interaction Shake;                                              | Must have at least two related elements",
         "struct C { feature n : Note [*]; inv { n->forAll { in x : Note; true } } } | Couldn't resolve reference to Element 'forAll'",
+        "struct Dock; struct H { feature d : Dock; connector :Occurrences::InsideOf from Dock to d; } | Couldn't resolve reference to Feature 'Dock'",
+        "behavior M; behavior K { composite step a : M; succession a then M; } | 'M' is a type",
+        "struct Dock; struct H { feature d : Dock; binding Dock = d; }   | 'Dock' is a type",
     })
     @DisplayName("One error each")
     void rejected(String decl, String message) {
@@ -118,6 +121,7 @@ class FeatureDeclarationTest {
         "assoc N { end feature a : Note; end feature b : Note; end feature c : Note; } struct K { feature x : Note; feature y : Note; feature z : Note; connector n : N (x, y, z); }",
         "assoc T { end feature l : Note; end feature r : Note; } struct K { feature a : Note; feature b : Note; connector t : T (l ::> a, r ::> b); connector : T from a to b; binding a = b; }",
         "assoc T { end feature l : Note; end feature r : Note; } struct K { feature a : Note; feature b : Note; struct In { connector t : T from K::a to K::b; } }",
+        "struct Dock; struct H { feature Dock : Dock; feature d : Dock; connector :Occurrences::InsideOf from Dock to d; }",
     })
     @DisplayName("Declarations the Pilot accepts: no error")
     void accepted(String decl) {
