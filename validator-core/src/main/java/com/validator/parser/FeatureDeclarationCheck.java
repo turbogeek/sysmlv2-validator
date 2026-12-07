@@ -138,6 +138,7 @@ final class FeatureDeclarationCheck {
         Set<String> imported = new HashSet<>();
         List<SysMLv2Parser.QualifiedNameContext> invocations = new ArrayList<>();
         Map<ParserRuleContext, Integer> returns = new HashMap<>();
+        List<SysMLv2Parser.NameContext> arrows = new ArrayList<>();
         Deque<Scope> stack = new ArrayDeque<>();
         Map<ParserRuleContext, Boolean> pushed = new HashMap<>();
 
@@ -178,6 +179,9 @@ final class FeatureDeclarationCheck {
                 }
                 if (ctx instanceof SysMLv2Parser.InvocationExpressionContext inv) {
                     invocations.add(inv.qualifiedName());
+                }
+                if (ctx instanceof SysMLv2Parser.SequenceSuffixContext suf && suf.ARROW() != null && suf.name() != null) {
+                    arrows.add(suf.name());
                 }
                 if (ctx instanceof SysMLv2Parser.PrimaryExpressionContext prim && prim.baseExpression().nameExpression() != null
                         && !prim.sequenceSuffix().isEmpty() && prim.sequenceSuffix(0).LPAREN() != null
@@ -377,6 +381,21 @@ final class FeatureDeclarationCheck {
                 errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
                     "Couldn't resolve reference to Element '" + n + "': no function of that name is declared or "
                         + "imported" + hint + " (KerML 7.4.9)", n));
+            }
+        }
+        if (!userImports[0]) {
+            for (SysMLv2Parser.NameContext arrow : arrows) {
+                String n = unquote(arrow.getText());
+                if (declaredNames.contains(n) || imported.contains(n)) {
+                    continue;
+                }
+                Token at = arrow.getStart();
+                List<String> homes = LIBRARY_MEMBERS.entrySet().stream().filter(e -> e.getValue().contains(n))
+                    .map(Map.Entry::getKey).sorted().toList();
+                errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                    "Couldn't resolve reference to Element '" + n + "': the function after '->' must be declared or imported"
+                        + (homes.isEmpty() ? "" : ". The library declares it in " + String.join(", ", homes)
+                        + ": add 'private import " + homes.get(0) + "::" + n + ";'") + " (KerML 7.4.9)", n));
             }
         }
         return errors;

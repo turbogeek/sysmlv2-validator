@@ -66,6 +66,7 @@ class FeatureDeclarationTest {
         "function V { in c : Note; return s : Note; return t : Note; }   | Only one return parameter is allowed",
         "function D { in x : ScalarValues::Integer; return : ScalarValues::Integer; x * 2; } | without a final semicolon",
         "predicate E { in n : ScalarValues::Integer; n % 2 == 0; }        | without a final semicolon",
+        "struct C { feature n : Note [*]; inv { n->forAll { in x : Note; true } } } | Couldn't resolve reference to Element 'forAll'",
     })
     @DisplayName("One error each")
     void rejected(String decl, String message) {
@@ -104,6 +105,8 @@ class FeatureDeclarationTest {
         "predicate IsEven { in n : ScalarValues::Integer; n % 2 == 0 } expr e : IsEven { in n = 10; } feature b = IsEven(3);",
         "function V { in c : Note; return s : Note; } function W :> V { in c : Note; return s2 : Note; }",
         "struct T { feature a : ScalarValues::Integer; inv { a >= 0 } inv false { a > 9 } bool small { a < 3 } }",
+        "private import ControlFunctions::forAll; struct C { feature n : Note [*]; inv { n->forAll { in x : Note; true } } }",
+        "private import ControlFunctions::*; struct C { feature n : Note [*]; feature m : Note [*] = n->select { in x : Note; true }; }",
     })
     @DisplayName("Declarations the Pilot accepts: no error")
     void accepted(String decl) {
