@@ -50,9 +50,11 @@ import java.util.Set;
  *       direction differs from the parameter at the same position (KerML 7.4.7.2, p. 52: "The redefining parameters
  *       shall have the same direction"). Pilot: validateRedefinitionDirectionConformance.</li>
  *   <li>A succession or connector end naming a feature declared nowhere ({@code succession mix then bake;} with no
- *       {@code bake}), or naming a type instead of a feature ({@code connector :InsideOf from Dock to home;} where
+ *       {@code bake}), a flow end naming an undeclared feature, or naming a type instead of a feature ({@code connector :InsideOf from Dock to home;} where
  *       {@code Dock} is a struct), under the same conditions as the feature chain check. Pilot: "Couldn't resolve
  *       reference to Feature".</li>
+ *   <li>A flow end written as a plain name ({@code flow hold to bay;}) instead of a dotted chain or qualified name
+ *       (KerML 7.4.10.3). Pilot: validateFlowEndSubsetting, "Cannot identify flow end (use dot notation)".</li>
  * </ul>
  */
 final class FeatureDeclarationCheck {
@@ -138,6 +140,7 @@ final class FeatureDeclarationCheck {
         Set<String> featureNames = new HashSet<>();
         List<ParserRuleContext> chains = new ArrayList<>();
         List<ParserRuleContext> connectorEnds = new ArrayList<>();
+        List<ParserRuleContext> flowEnds = new ArrayList<>();
         List<Use> uses = new ArrayList<>();
         boolean[] userImports = {false};
         Set<String> imported = new HashSet<>();
@@ -204,6 +207,23 @@ final class FeatureDeclarationCheck {
                 if (ctx instanceof SysMLv2Parser.UsageNameContext u && u.name() != null) {
                     declaredNames.add(unquote(u.name().getText()));
                     featureNames.add(unquote(u.name().getText()));
+                }
+                if (ctx instanceof SysMLv2Parser.QualifiedNameContext q && q.getStop() != null
+                        && q.getStop().getStopIndex() - q.getStart().getStartIndex() + 1 > q.getText().length()) {
+                    // the Pilot links 'A::  B' as one name with the space in it, and finds nothing
+                    Token at = q.getStart();
+                    errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                        "Couldn't resolve reference to '" + q.getText() + "': a qualified name is written without spaces or "
+                            + "line breaks around '::' (the Pilot reads the gap as part of the name)", q.getText()));
+                }
+                if (ctx instanceof SysMLv2Parser.FlowConnectionUsageContext flow) {
+                    flowEnds.addAll(flow.expression());
+                    if (flow.flowEndpoints() != null) {
+                        flowEnds.addAll(flow.flowEndpoints().expression());
+                    }
+                }
+                if (ctx instanceof SysMLv2Parser.SuccessionUsageContext succ && succ.FLOW() != null) {
+                    flowEnds.addAll(succ.expression());
                 }
                 if (ctx instanceof SysMLv2Parser.ConnectionEndContext end && end.expression() != null) {
                     connectorEnds.add(end.expression());
@@ -379,6 +399,17 @@ final class FeatureDeclarationCheck {
             }
         }
         errors.addAll(parameterDirections(types));
+        for (ParserRuleContext end : flowEnds) {
+            // KerML 7.4.10.3: a flow names the output and input features, and connects the features that own them
+            if (end.getText().matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                Token at = end.getStart();
+                errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                    "Cannot identify flow end (use dot notation): '" + end.getText() + "' has no owning feature for the flow to "
+                        + "connect. Write the feature that holds it first, as in ship.hold (KerML 7.4.10.3, validateFlowEndSubsetting)",
+                    end.getText()));
+            }
+        }
+        connectorEnds.addAll(flowEnds);
         if (!userImports[0]) {
             for (ParserRuleContext end : connectorEnds) {
                 String text = end.getText();
