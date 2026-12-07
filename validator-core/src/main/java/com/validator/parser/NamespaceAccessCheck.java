@@ -445,7 +445,7 @@ final class NamespaceAccessCheck {
         "Interaction", "Metaclass", "Feature", "Step", "Connector", "BindingConnector", "Relationship");
 
     /** The KerML metaclasses a declaration is an instance of, or null when this check does not classify it. */
-    private static Set<String> metaclasses(ParserRuleContext ctx) {
+    static Set<String> metaclasses(ParserRuleContext ctx) {
         List<String> m = new ArrayList<>(List.of("Element"));
         if (ctx instanceof SysMLv2Parser.PackageDeclarationContext || ctx instanceof SysMLv2Parser.LibraryPackageDeclarationContext) {
             m.addAll(List.of("Namespace", "Package"));
@@ -583,7 +583,7 @@ final class NamespaceAccessCheck {
         return isNamespace(q.getParent());
     }
 
-    private static List<String> declaredNames(ParserRuleContext ctx) {
+    static List<String> declaredNames(ParserRuleContext ctx) {
         List<String> out = new ArrayList<>();
         for (int i = 0; i < ctx.getChildCount(); i++) {
             ParseTree child = ctx.getChild(i);
