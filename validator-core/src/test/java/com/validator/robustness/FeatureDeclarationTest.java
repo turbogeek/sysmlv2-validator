@@ -122,6 +122,7 @@ class FeatureDeclarationTest {
         "assoc T { end feature l : Note; end feature r : Note; } struct K { feature a : Note; feature b : Note; connector t : T (l ::> a, r ::> b); connector : T from a to b; binding a = b; }",
         "assoc T { end feature l : Note; end feature r : Note; } struct K { feature a : Note; feature b : Note; struct In { connector t : T from K::a to K::b; } }",
         "struct Dock; struct H { feature Dock : Dock; feature d : Dock; connector :Occurrences::InsideOf from Dock to d; }",
+        "behavior B { composite step loop : ControlPerformances::LoopPerformance; }",
     })
     @DisplayName("Declarations the Pilot accepts: no error")
     void accepted(String decl) {
