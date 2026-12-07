@@ -34,6 +34,7 @@ class DialectKeywordTest {
         "package P { calc def Fare; }",
         "package P { item def Crate; }",
         "package P { port def Gate; }",
+        "package P { behavior B { step a; step b; first a then b; } }",
     })
     @DisplayName("SysML v2 words in a .kerml file: one dialect error")
     void sysmlInKerml(String source) {
@@ -52,6 +53,10 @@ class DialectKeywordTest {
         "package P { predicate Safe; }",
         "package P { abstract class Trip; }",
         "package P { metaclass Tag; }",
+        "package P { action def A { action a; action b; succession a then b; } }",
+        "package P { action def A { action a; action b; succession s a then b; } }",
+        "package P { part def L; part def H { composite part l : L; } }",
+        "package P { part def L; part def H { composite attribute x; } }",
     })
     @DisplayName("KerML words in a .sysml file: one error")
     void kermlInSysml(String source) {
@@ -60,12 +65,22 @@ class DialectKeywordTest {
         assertTrue(errors.get(0).getMessage().contains("is KerML, not SysML v2"), errors.toString());
     }
 
+    @org.junit.jupiter.api.Test
+    @DisplayName("A named succession with no 'first' in a .kerml file: one error")
+    void namedSuccessionNeedsFirst() {
+        List<SyntaxError> errors = errors("package P { behavior B { step a; step b; succession s a then b; } }", "m.kerml");
+        assertEquals(1, errors.size(), errors.toString());
+        assertTrue(errors.get(0).getMessage().contains("needs 'first'"), errors.toString());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "package P { struct Ferry { feature speed; } datatype D; behavior B { step s; } }",
         "package P { struct S { feature part; feature state; } }",
         "package P { predicate Q { in item; item == 3 } }",
         "package P { metadata x; }",
+        "package P { behavior B { step a; step b; succession first a then b; succession s first a then b; } }",
+        "package P { behavior B { step a; step b; succession a then b; } }",
     })
     @DisplayName("KerML files the Pilot parses: no dialect error")
     void kermlAccepted(String source) {
@@ -77,6 +92,8 @@ class DialectKeywordTest {
         "package P { part def Ferry { attribute speed; ref item cargo; } action def Cross { action board; } }",
         "package P { attribute def T { attribute type; attribute feature; } }",
         "package P { item def I; constraint def C { in x; x } }",
+        "package P { action def A { action a; action b; first a then b; succession first a then b; succession s first a then b; } }",
+        "package P { part def L; part def H { ref part l : L; attribute composite; } }",
     })
     @DisplayName("SysML files the Pilot parses: no dialect error")
     void sysmlAccepted(String source) {

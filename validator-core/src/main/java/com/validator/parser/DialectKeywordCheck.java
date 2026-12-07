@@ -55,7 +55,8 @@ final class DialectKeywordCheck {
         Map.entry("analysis", "no keyword"),
         Map.entry("verification", "no keyword"),
         Map.entry("use", "no keyword"),
-        Map.entry("message", "flow"));
+        Map.entry("message", "flow"),
+        Map.entry("first", "succession a then b (or succession first a then b)"));
 
     /** KerML words that start a declaration, with the SysML v2 keyword that says the same thing. */
     private static final Map<String, String> KERML_ONLY = Map.ofEntries(
@@ -74,7 +75,8 @@ final class DialectKeywordCheck {
         Map.entry("connector", "connection, or connect"),
         Map.entry("classifier", "a definition such as part def"),
         Map.entry("type", "a definition such as part def"),
-        Map.entry("interaction", "a flow def or connection def"));
+        Map.entry("interaction", "a flow def or connection def"),
+        Map.entry("composite", "part (a part is composite; a ref is not)"));
 
     private DialectKeywordCheck() {
     }
@@ -97,6 +99,18 @@ final class DialectKeywordCheck {
         List<SyntaxError> errors = new ArrayList<>();
         for (int i = 0; i + 1 < visible.size(); i++) {
             Token t = visible.get(i);
+            if (kerml && t.getText().equals("succession") && startsDeclaration(visible, i) && namedWithoutFirst(visible, i)) {
+                errors.add(new SyntaxError(t.getLine(), t.getCharPositionInLine(),
+                    "A named succession needs 'first': write succession s first a then b; (or succession a then b; with no name)"
+                        + " (the Pilot reports a syntax error)", "succession"));
+                continue;
+            }
+            if (!kerml && t.getText().equals("succession") && startsDeclaration(visible, i) && kermlSuccession(visible, i)) {
+                errors.add(new SyntaxError(t.getLine(), t.getCharPositionInLine(),
+                    "'succession a then b' is KerML, not SysML v2. In a .sysml file write first a then b; or succession first a then b;"
+                        + " (the Pilot reports a syntax error)", "succession"));
+                continue;
+            }
             // the lexer reads 'part def', 'action def' ... as one token
             String[] parts = t.getText().trim().split("\\s+");
             boolean defToken = parts.length > 1 && parts[parts.length - 1].equals("def");
@@ -106,7 +120,9 @@ final class DialectKeywordCheck {
                 continue;
             }
             Token next = visible.get(i + 1);
-            boolean nameNext = next.getType() == SysMLv2Lexer.ID || "def".equals(next.getText()) || defToken;
+            boolean nameNext = next.getType() == SysMLv2Lexer.ID || "def".equals(next.getText()) || defToken
+                // 'composite part x', 'composite attribute x': any word may follow
+                || (word.equals("composite") && next.getText().matches("[A-Za-z_][\\w ]*"));
             if (!nameNext) {
                 continue;
             }
@@ -120,6 +136,23 @@ final class DialectKeywordCheck {
             errors.add(new SyntaxError(t.getLine(), t.getCharPositionInLine(), message, word));
         }
         return errors;
+    }
+
+    /** 'succession a then b' or 'succession s a then b': the KerML form, with no 'first' */
+    private static boolean kermlSuccession(List<Token> visible, int i) {
+        int j = i + 1;
+        if (j < visible.size() && visible.get(j).getType() == SysMLv2Lexer.ID
+            && j + 1 < visible.size() && visible.get(j + 1).getType() == SysMLv2Lexer.ID) {
+            j++;   // a named succession
+        }
+        return j + 1 < visible.size() && visible.get(j).getType() == SysMLv2Lexer.ID
+            && visible.get(j + 1).getText().equals("then");
+    }
+
+    /** 'succession s a then b': a name, then a source with no 'first' (an error in both languages) */
+    private static boolean namedWithoutFirst(List<Token> visible, int i) {
+        return i + 3 < visible.size() && visible.get(i + 1).getType() == SysMLv2Lexer.ID
+            && visible.get(i + 2).getType() == SysMLv2Lexer.ID && visible.get(i + 3).getText().equals("then");
     }
 
     private static boolean startsDeclaration(List<Token> visible, int i) {
