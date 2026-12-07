@@ -100,6 +100,16 @@ class InheritedNameTest {
         "package H { classifier K specializes Elsewhere::G { feature t redefines d; } }",
         // a feature-bearing import could supply the name
         "package Lib { feature q; }\npackage H { public import Lib::*; classifier K { feature b subsets q; } }",
+        // semantic metadata adds an implicit specialization of Stop (KerML 7.4.13); the Pilot accepts all three
+        "package H { classifier Stop { feature clue; }\n"
+            + "metaclass <stop> StopMetadata :> Metaobjects::SemanticMetadata { :>> baseType = Stop meta KerML::Classifier; }\n"
+            + "#stop classifier Swamp { feature c redefines clue; } }",
+        "package H { classifier Stop { feature clue; }\n"
+            + "metaclass StopMetadata :> Metaobjects::SemanticMetadata { :>> baseType = Stop meta KerML::Classifier; }\n"
+            + "classifier Barn { @StopMetadata; feature c redefines clue; } }",
+        "package H { classifier Stop { feature clue; }\n"
+            + "metaclass StopMetadata :> Metaobjects::SemanticMetadata { :>> baseType = Stop meta KerML::Classifier; }\n"
+            + "classifier Shed { metadata StopMetadata; feature c redefines clue; } }",
     })
     @DisplayName("Out of scope: left alone")
     void outOfScope(String source) {

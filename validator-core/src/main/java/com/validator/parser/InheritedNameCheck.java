@@ -113,7 +113,9 @@ final class InheritedNameCheck {
                     || ctx instanceof SysMLv2Parser.DatatypeDefinitionContext;
                 if (kind == Kind.TYPE && name != null && enclosing != null) {
                     List<String> supers = new ArrayList<>();
-                    boolean simple = simpleType;
+                    // metadata on the type ('#stop classifier S', '@StopMetadata;', 'metadata StopMetadata;') may be
+                    // semantic metadata, which adds an implicit specialization (KerML 7.4.13, p. 69): not followed
+                    boolean simple = simpleType && !annotated(ctx);
                     SysMLv2Parser.TypeRelationshipsContext rels =
                         ctx.getRuleContext(SysMLv2Parser.TypeRelationshipsContext.class, 0);
                     if (rels != null) {
@@ -214,6 +216,31 @@ final class InheritedNameCheck {
             errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(), msg, at.getText()));
         }
         return errors;
+    }
+
+    /** True when the type declaration carries a prefix annotation or owns a metadata feature in its body. */
+    private static boolean annotated(ParserRuleContext type) {
+        if (type.getParent() instanceof SysMLv2Parser.MemberContext m && m.prefixes() != null
+            && (!m.prefixes().hashAnnotation().isEmpty() || !m.prefixes().metadataAnnotation().isEmpty())) {
+            return true;
+        }
+        SysMLv2Parser.DefinitionBodyContext body = type.getRuleContext(SysMLv2Parser.DefinitionBodyContext.class, 0);
+        return body != null && ownsMetadata(body, 0);
+    }
+
+    private static boolean ownsMetadata(ParseTree t, int depth) {
+        if (t instanceof SysMLv2Parser.MetadataAnnotationContext || t instanceof SysMLv2Parser.MetadataUsageContext) {
+            return true;
+        }
+        if (depth > 0 && t instanceof ParserRuleContext ctx && kindOf(ctx) != null) {
+            return false;   // a nested type or feature: its metadata is its own
+        }
+        for (int i = 0; i < t.getChildCount(); i++) {
+            if (ownsMetadata(t.getChild(i), depth + 1)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The owner and all its general types, owner first; null when any of them is not fully known. */
