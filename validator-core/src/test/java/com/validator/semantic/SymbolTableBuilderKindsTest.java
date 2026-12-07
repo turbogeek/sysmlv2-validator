@@ -102,7 +102,7 @@ class SymbolTableBuilderKindsTest {
         "classifier D;              | CLASSIFIER_DEFINITION",
         "type D specializes Base;   | TYPE_DEFINITION",
         "feature D;                 | FEATURE_DEFINITION",
-        "connector D from a to b;   | CONNECTOR_DEFINITION"
+        "feature a; feature b; connector D from a to b; | CONNECTOR_DEFINITION"
     })
     @DisplayName("KerML types, features and connectors")
     void testKermlElements(String declaration, ElementType type) {

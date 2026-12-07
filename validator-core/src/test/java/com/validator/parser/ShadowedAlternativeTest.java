@@ -78,8 +78,8 @@ class ShadowedAlternativeTest {
             sysml("state def S {", "state off; accept Q::Sig then on;", "}", 2),
             sysml("state def S {", "state off; then event a.b;", "}", 2),
             sysml("action def A {", "accept s : S;", "}", 1),
-            kerml("behavior B {", "succession s first a then b;", "}", 1),
-            kerml("behavior B {", "succession a then b;", "}", 1));
+            kerml("behavior B {", "succession s first a then b;", "} step a; step b;", 1),
+            kerml("behavior B {", "succession a then b;", "} step a; step b;", 1));
     }
 
     /**

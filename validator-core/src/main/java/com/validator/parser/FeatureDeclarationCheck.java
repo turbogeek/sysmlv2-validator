@@ -46,6 +46,11 @@ import java.util.Set;
  *   <li>A {@code var} feature outside an occurrence type (KerML 7.4.3, p. 41): owned by a package, a
  *       {@code datatype}, a plain {@code assoc}, or a {@code type} or {@code classifier} that specializes
  *       nothing. Pilot: validateFeatureIsVariable, "Must be owned by an occurrence type".</li>
+ *   <li>A behavior or function that specializes one general behavior in the file and declares a parameter whose
+ *       direction differs from the parameter at the same position (KerML 7.4.7.2, p. 52: "The redefining parameters
+ *       shall have the same direction"). Pilot: validateRedefinitionDirectionConformance.</li>
+ *   <li>A succession or connector end naming a feature declared nowhere ({@code succession mix then bake;} with no
+ *       {@code bake}), under the same conditions as the feature chain check. Pilot: "Couldn't resolve reference".</li>
  * </ul>
  */
 final class FeatureDeclarationCheck {
@@ -88,7 +93,19 @@ final class FeatureDeclarationCheck {
     }
 
     /** A type declared in the file: where it is, what it specializes, and its own features by name. */
-    private record TypeDecl(List<String> enclosing, List<String> supers, Map<String, Flags> features) {
+    private record TypeDecl(List<String> enclosing, List<String> supers, Map<String, Flags> features, boolean behavior,
+                            List<Param> params) {
+    }
+
+    /**
+     * A directed feature of a behavior or function, in the order declared.
+     *
+     * @param name its name, or null
+     * @param direction in, out or inout
+     * @param explicit whether it names what it redefines
+     * @param at where it is declared
+     */
+    private record Param(String name, String direction, boolean explicit, Token at) {
     }
 
     /** A nonunique or variable feature's subsetting or redefinition, to check once all types are known. */
@@ -112,6 +129,7 @@ final class FeatureDeclarationCheck {
         Map<String, TypeDecl> types = new HashMap<>();
         Set<String> declaredNames = new HashSet<>();
         List<ParserRuleContext> chains = new ArrayList<>();
+        List<ParserRuleContext> connectorEnds = new ArrayList<>();
         List<Use> uses = new ArrayList<>();
         boolean[] userImports = {false};
         Deque<Scope> stack = new ArrayDeque<>();
@@ -132,6 +150,9 @@ final class FeatureDeclarationCheck {
                 }
                 if (ctx instanceof SysMLv2Parser.UsageNameContext u && u.name() != null) {
                     declaredNames.add(unquote(u.name().getText()));
+                }
+                if (ctx instanceof SysMLv2Parser.ConnectionEndContext end && end.expression() != null) {
+                    connectorEnds.add(end.expression());
                 }
                 if (ctx instanceof SysMLv2Parser.FeatureRelationshipContext rel && rel.CHAINS() != null) {
                     chains.add(rel);
@@ -154,7 +175,11 @@ final class FeatureDeclarationCheck {
                             }
                         }
                     }
-                    types.put(join(enclosing, name), new TypeDecl(enclosing, supers, new HashMap<>()));
+                    boolean behavior = ctx instanceof SysMLv2Parser.BehaviorDefinitionContext
+                        || ctx instanceof SysMLv2Parser.FunctionDefinitionContext
+                        || ctx instanceof SysMLv2Parser.PredicateDefinitionContext
+                        || ctx instanceof SysMLv2Parser.InteractionDefinitionContext;
+                    types.put(join(enclosing, name), new TypeDecl(enclosing, supers, new HashMap<>(), behavior, new ArrayList<>()));
                 }
                 if (kind == Kind.FEATURE && owner != null && owner.kind() == Kind.TYPE && enclosing != null) {
                     String ownerPath = String.join("::", enclosing);
@@ -164,6 +189,22 @@ final class FeatureDeclarationCheck {
                     TypeDecl decl = types.get(ownerPath);
                     if (decl != null && name != null) {
                         decl.features().put(name, new Flags(nonunique, prefix.contains("const")));
+                    }
+                    String direction = prefix.contains("inout") ? "inout" : prefix.contains("in") ? "in"
+                        : prefix.contains("out") ? "out" : null;
+                    if (decl != null && decl.behavior() && direction != null) {
+                        boolean explicit = false;
+                        SysMLv2Parser.FeatureRelationshipsContext prels =
+                            ctx.getRuleContext(SysMLv2Parser.FeatureRelationshipsContext.class, 0);
+                        if (prels != null) {
+                            for (SysMLv2Parser.FeatureRelationshipContext rel : prels.featureRelationship()) {
+                                SysMLv2Parser.TypeRelationshipContext tr = rel.typeRelationship();
+                                if (tr != null && tr.redefinesClause() != null) {
+                                    explicit = true;
+                                }
+                            }
+                        }
+                        decl.params().add(new Param(name, direction, explicit, ctx.getStart()));
                     }
                     SysMLv2Parser.FeatureRelationshipsContext rels =
                         ctx.getRuleContext(SysMLv2Parser.FeatureRelationshipsContext.class, 0);
@@ -260,6 +301,60 @@ final class FeatureDeclarationCheck {
                     "'" + use.target() + "': Subsetting/redefining feature cannot be nonunique if subsetted/redefined "
                         + "feature is unique. Mark '" + use.target() + "' nonunique too, or drop nonunique here "
                         + "(KerML 7.3.4.4, validateSubsettingUniquenessConformance)", use.target()));
+            }
+        }
+        errors.addAll(parameterDirections(types));
+        if (!userImports[0]) {
+            for (ParserRuleContext end : connectorEnds) {
+                String text = end.getText();
+                if (!text.matches("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*")) {
+                    continue;
+                }
+                for (String n : text.split("\\.")) {
+                    if (!declaredNames.contains(n) && !LIBRARY_NAMES.contains(n)) {
+                        Token at = end.getStart();
+                        errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                            "Couldn't resolve reference to Feature '" + n + "': no feature of that name is declared, "
+                                + "so this end of the connector or succession names nothing (KerML 7.4.6)", n));
+                        break;
+                    }
+                }
+            }
+        }
+        return errors;
+    }
+
+    /**
+     * A behavior or function that specializes one behavior declared in the file: its owned parameters redefine the
+     * general behavior's parameters in order, and each must keep the direction (KerML 7.4.7.2, p. 52: "The redefining
+     * parameters shall have the same direction as the redefined parameters"). Pilot:
+     * validateRedefinitionDirectionConformance.
+     */
+    private static List<SyntaxError> parameterDirections(Map<String, TypeDecl> types) {
+        List<SyntaxError> errors = new ArrayList<>();
+        for (TypeDecl decl : types.values()) {
+            if (!decl.behavior() || decl.supers().size() != 1 || decl.params().isEmpty()) {
+                continue;
+            }
+            String sup = decl.supers().get(0);
+            String resolved = sup.contains(".") ? null : resolve(sup, decl.enclosing(), types);
+            TypeDecl general = resolved == null ? null : types.get(resolved);
+            if (general == null || !general.behavior()) {
+                continue;
+            }
+            for (int i = 0; i < decl.params().size() && i < general.params().size(); i++) {
+                Param own = decl.params().get(i);
+                Param redefined = general.params().get(i);
+                if (own.explicit() || own.direction().equals(redefined.direction())) {
+                    continue;
+                }
+                Token at = own.at();
+                errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                    "'" + (own.name() == null ? own.direction() : own.name()) + "': Redefining feature must have a "
+                        + "compatible direction. Parameter " + (i + 1) + " redefines the " + redefined.direction()
+                        + " parameter '" + redefined.name() + "' of " + sup + ", so it must be " + redefined.direction()
+                        + " too (KerML 7.4.7.2, validateRedefinitionDirectionConformance)",
+                    own.name() == null ? own.direction() : own.name()));
             }
         }
         return errors;
@@ -444,7 +539,10 @@ final class FeatureDeclarationCheck {
         }
         if (ctx instanceof SysMLv2Parser.FeatureDefinitionContext
             || ctx instanceof SysMLv2Parser.ImplicitFeatureDeclarationContext
-            || ctx instanceof SysMLv2Parser.PrefixedFeatureDeclarationContext) {
+            || ctx instanceof SysMLv2Parser.PrefixedFeatureDeclarationContext
+            || ctx instanceof SysMLv2Parser.InParameterContext
+            || ctx instanceof SysMLv2Parser.OutParameterContext
+            || ctx instanceof SysMLv2Parser.InoutParameterContext) {
             return Kind.FEATURE;
         }
         if (ctx instanceof SysMLv2Parser.DefinitionBodyContext
