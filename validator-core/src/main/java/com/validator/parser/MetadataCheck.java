@@ -39,7 +39,7 @@ final class MetadataCheck {
     private record Metaclass(Set<String> features, Set<String> annotates, boolean specializes) {
     }
 
-    private static final Pattern ANNOTATED = Pattern.compile("subsetsannotatedElement:(?:KerML::|SysML::)?([A-Za-z]+);?");
+    private static final Pattern ANNOTATED = Pattern.compile("(?:subsets|:>(?!>))annotatedElement:(?:KerML::|SysML::)?([A-Za-z]+);?");
 
     private MetadataCheck() {
     }

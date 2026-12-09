@@ -33,6 +33,8 @@ class SysmlMetadataAnnotationTest {
         "package B { metadata def <implements> Implements { subsets annotatedElement : SysML::AllocationUsage; } part p { #implements part q; } } | Cannot annotate PartUsage",
         "package B { metadata def Tag { subsets annotatedElement : SysML::PartDefinition; } part def P; attribute def A; metadata Tag about A; } | Cannot annotate AttributeDefinition",
         "package B { metadata def Tag { subsets annotatedElement : KerML::Feature; } part def P { @Tag; } } | Cannot annotate PartDefinition",
+        "package B { private import Metaobjects::SemanticMetadata; abstract allocation def Realization; metadata def <realizes> RealizesMeta :> SemanticMetadata { :> annotatedElement : SysML::AllocationDefinition; :>> baseType = Realization meta SysML::AllocationDefinition; } #realizes part def Oops; } | Cannot annotate PartDefinition",
+        "package B { metadata def <realizes> RealizesMeta { :> annotatedElement : SysML::AllocationDefinition; } part a; part b; #realizes allocation t allocate a to b; } | Cannot annotate AllocationUsage",
     })
     @DisplayName("One error each")
     void rejected(String source, String message) {
@@ -51,6 +53,7 @@ class SysmlMetadataAnnotationTest {
         "package A { metadata def Tag { subsets annotatedElement : SysML::ItemDefinition; } part def P { @Tag; } }",
         "package A { metadata def Tag { subsets annotatedElement : SysML::Usage; } part def P { part q { @Tag; } } }",
         "package A { metadata def Tag; part def P { @Tag; } }",
+        "package A { metadata def <realizes> RealizesMeta { :> annotatedElement : SysML::AllocationDefinition; } part def X; part def Y; #realizes allocation def T { end part x : X; end part y : Y; } }",
     })
     @DisplayName("No error")
     void accepted(String source) {
