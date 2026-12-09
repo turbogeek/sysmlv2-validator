@@ -39,7 +39,7 @@ final class MetadataCheck {
     private record Metaclass(Set<String> features, Set<String> annotates, boolean specializes) {
     }
 
-    private static final Pattern ANNOTATED = Pattern.compile("subsetsannotatedElement:(?:KerML::)?([A-Za-z]+);?");
+    private static final Pattern ANNOTATED = Pattern.compile("subsetsannotatedElement:(?:KerML::|SysML::)?([A-Za-z]+);?");
 
     private MetadataCheck() {
     }
@@ -126,6 +126,141 @@ final class MetadataCheck {
             }
         }
         return errors;
+    }
+
+    /**
+     * SysML v2: a metadata def whose features subset {@code annotatedElement} limits what its metadata may annotate
+     * (KerML 7.4.13, validateMetadataFeatureAnnotatedElement), as a KerML metaclass does. The OMG Pilot 0.63.0 reports
+     * {@code metadata def DanceStep { subsets annotatedElement : SysML::ActionUsage; } part def Options { @DanceStep; }}
+     * as "Cannot annotate PartDefinition".
+     *
+     * <p>Only metadata defs declared once in the file under a simple name are checked, and only targets whose
+     * metaclass is in {@link #SYSML_KINDS}, so a model the Pilot accepts is never reported. Inherited restrictions
+     * are not looked at: they can only narrow what is allowed.</p>
+     */
+    static List<SyntaxError> checkSysml(ParseTree tree) {
+        List<SyntaxError> errors = new ArrayList<>();
+        Map<String, Integer> counts = new HashMap<>();
+        Map<String, ParserRuleContext> decls = new HashMap<>();
+        Map<String, Set<String>> restricted = new HashMap<>();
+        List<ParserRuleContext> uses = new ArrayList<>();
+
+        ParseTreeWalker.DEFAULT.walk(new SysMLv2ParserBaseListener() {
+            @Override
+            public void enterEveryRule(ParserRuleContext ctx) {
+                if (ctx instanceof SysMLv2Parser.MetadataAnnotationContext || ctx instanceof SysMLv2Parser.MetadataUsageContext
+                    || ctx instanceof SysMLv2Parser.HashAnnotationContext) {
+                    uses.add(ctx);
+                    return;
+                }
+                for (String n : new LinkedHashSet<>(NamespaceAccessCheck.declaredNames(ctx))) {
+                    counts.merge(n, 1, Integer::sum);
+                    decls.put(n, ctx);
+                }
+                if (ctx instanceof SysMLv2Parser.MetadataDefinitionContext m && m.metadataDefBody() != null) {
+                    Set<String> annotates = new LinkedHashSet<>();
+                    for (SysMLv2Parser.MetadataDefBodyElementContext e : m.metadataDefBody().metadataDefBodyElement()) {
+                        Matcher a = ANNOTATED.matcher(e.getText());
+                        if (a.lookingAt()) {
+                            annotates.add(a.group(1));
+                        }
+                    }
+                    if (!annotates.isEmpty()) {
+                        for (String n : NamespaceAccessCheck.declaredNames(m)) {
+                            restricted.put(unquote(n), annotates);
+                        }
+                    }
+                }
+            }
+        }, tree);
+
+        for (ParserRuleContext use : uses) {
+            SysMLv2Parser.QualifiedNameContext typeName = typeName(use);
+            if (typeName == null || typeName.DOUBLE_COLON().size() > 0) {
+                continue;
+            }
+            String type = unquote(typeName.getText());
+            Set<String> annotates = restricted.get(type);
+            if (annotates == null || counts.getOrDefault(type, 0) != 1
+                || annotates.stream().anyMatch(k -> !SYSML_SUPERTYPES.containsKey(k))) {
+                continue;
+            }
+            Token at = typeName.getStart();
+            for (ParserRuleContext target : annotated(use, counts, decls)) {
+                String kind = SYSML_KINDS.get(target.getClass().getSimpleName().replace("Context", ""));
+                if (kind == null) {
+                    continue;
+                }
+                Set<String> kinds = sysmlAncestors(kind);
+                if (annotates.stream().noneMatch(kinds::contains)) {
+                    errors.add(new SyntaxError(at.getLine(), at.getCharPositionInLine(),
+                        "Cannot annotate " + kind + ": metadata '" + type + "' may only annotate "
+                            + String.join(" or ", annotates) + " (KerML 7.4.13, validateMetadataFeatureAnnotatedElement)",
+                        at.getText()));
+                }
+            }
+        }
+        return errors;
+    }
+
+    /** The parser rule of a SysML declaration and the metaclass of the element it declares. */
+    private static final Map<String, String> SYSML_KINDS = Map.ofEntries(
+        Map.entry("PartDefinition", "PartDefinition"), Map.entry("PartUsage", "PartUsage"),
+        Map.entry("ActionDefinition", "ActionDefinition"), Map.entry("ActionUsage", "ActionUsage"),
+        Map.entry("AttributeDefinition", "AttributeDefinition"), Map.entry("AttributeUsage", "AttributeUsage"),
+        Map.entry("ItemDefinition", "ItemDefinition"), Map.entry("ItemUsage", "ItemUsage"),
+        Map.entry("PortDefinition", "PortDefinition"), Map.entry("PortUsage", "PortUsage"),
+        Map.entry("AllocationDefinition", "AllocationDefinition"), Map.entry("AllocateUsage", "AllocationUsage"),
+        Map.entry("ConnectionDefinition", "ConnectionDefinition"), Map.entry("ConnectionUsage", "ConnectionUsage"),
+        Map.entry("InterfaceDefinition", "InterfaceDefinition"), Map.entry("InterfaceUsage", "InterfaceUsage"),
+        Map.entry("StateDefinition", "StateDefinition"), Map.entry("StateUsage", "StateUsage"),
+        Map.entry("RequirementDefinition", "RequirementDefinition"), Map.entry("RequirementUsage", "RequirementUsage"),
+        Map.entry("ConstraintDefinition", "ConstraintDefinition"), Map.entry("ConstraintUsage", "ConstraintUsage"),
+        Map.entry("CalcDefinition", "CalculationDefinition"), Map.entry("EnumDefinition", "EnumerationDefinition"),
+        Map.entry("OccurrenceDefinition", "OccurrenceDefinition"), Map.entry("MetadataDefinition", "MetadataDefinition"));
+
+    /** The direct supertypes of the SysML v2 and KerML metaclasses (SysML v2 8.3, KerML 8.3). */
+    private static final Map<String, List<String>> SYSML_SUPERTYPES = Map.ofEntries(
+        Map.entry("Element", List.of()), Map.entry("Relationship", List.of("Element")),
+        Map.entry("Namespace", List.of("Element")), Map.entry("Type", List.of("Namespace")),
+        Map.entry("Classifier", List.of("Type")), Map.entry("Feature", List.of("Type")),
+        Map.entry("Class", List.of("Classifier")), Map.entry("DataType", List.of("Classifier")),
+        Map.entry("Structure", List.of("Class")), Map.entry("Metaclass", List.of("Structure")),
+        Map.entry("Behavior", List.of("Class")), Map.entry("Function", List.of("Behavior")),
+        Map.entry("Predicate", List.of("Function")), Map.entry("Association", List.of("Classifier", "Relationship")),
+        Map.entry("AssociationStructure", List.of("Association", "Structure")),
+        Map.entry("Step", List.of("Feature")), Map.entry("Expression", List.of("Step")),
+        Map.entry("BooleanExpression", List.of("Expression")), Map.entry("Connector", List.of("Feature", "Relationship")),
+        Map.entry("Definition", List.of("Classifier")), Map.entry("Usage", List.of("Feature")),
+        Map.entry("AttributeDefinition", List.of("Definition", "DataType")), Map.entry("AttributeUsage", List.of("Usage")),
+        Map.entry("EnumerationDefinition", List.of("AttributeDefinition")),
+        Map.entry("OccurrenceDefinition", List.of("Definition", "Class")), Map.entry("OccurrenceUsage", List.of("Usage")),
+        Map.entry("ItemDefinition", List.of("OccurrenceDefinition", "Structure")), Map.entry("ItemUsage", List.of("OccurrenceUsage")),
+        Map.entry("PartDefinition", List.of("ItemDefinition")), Map.entry("PartUsage", List.of("ItemUsage")),
+        Map.entry("PortDefinition", List.of("OccurrenceDefinition", "Structure")), Map.entry("PortUsage", List.of("OccurrenceUsage")),
+        Map.entry("ConnectorAsUsage", List.of("Usage", "Connector")),
+        Map.entry("ConnectionDefinition", List.of("PartDefinition", "AssociationStructure")),
+        Map.entry("ConnectionUsage", List.of("ConnectorAsUsage", "PartUsage")),
+        Map.entry("InterfaceDefinition", List.of("ConnectionDefinition")), Map.entry("InterfaceUsage", List.of("ConnectionUsage")),
+        Map.entry("AllocationDefinition", List.of("ConnectionDefinition")), Map.entry("AllocationUsage", List.of("ConnectionUsage")),
+        Map.entry("ActionDefinition", List.of("OccurrenceDefinition", "Behavior")), Map.entry("ActionUsage", List.of("OccurrenceUsage", "Step")),
+        Map.entry("StateDefinition", List.of("ActionDefinition")), Map.entry("StateUsage", List.of("ActionUsage")),
+        Map.entry("CalculationDefinition", List.of("ActionDefinition", "Function")),
+        Map.entry("ConstraintDefinition", List.of("OccurrenceDefinition", "Predicate")),
+        Map.entry("ConstraintUsage", List.of("OccurrenceUsage", "BooleanExpression")),
+        Map.entry("RequirementDefinition", List.of("ConstraintDefinition")), Map.entry("RequirementUsage", List.of("ConstraintUsage")),
+        Map.entry("MetadataDefinition", List.of("ItemDefinition", "Metaclass")));
+
+    private static Set<String> sysmlAncestors(String kind) {
+        Set<String> out = new LinkedHashSet<>();
+        List<String> todo = new ArrayList<>(List.of(kind));
+        while (!todo.isEmpty()) {
+            String k = todo.remove(todo.size() - 1);
+            if (out.add(k)) {
+                todo.addAll(SYSML_SUPERTYPES.getOrDefault(k, List.of()));
+            }
+        }
+        return out;
     }
 
     private static Metaclass metaclass(SysMLv2Parser.MetaclassDefinitionContext m) {

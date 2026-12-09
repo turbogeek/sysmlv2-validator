@@ -500,6 +500,9 @@ public class SysMLv2ParserFacade {
             if (fileName != null && (fileName.toLowerCase().endsWith(".kerml") || fileName.toLowerCase().endsWith(".sysml"))) {
                 accepted.addAll(DialectKeywordCheck.check(tokens, fileName.toLowerCase().endsWith(".kerml")));
             }
+            if (fileName != null && fileName.toLowerCase().endsWith(".sysml")) {
+                accepted.addAll(MetadataCheck.checkSysml(tree));
+            }
             if (fileName != null && fileName.toLowerCase().endsWith(".kerml")) {
                 accepted.addAll(TypeDeclarationCheck.check(tree));
                 accepted.addAll(SubsettingAccessCheck.check(tree));
