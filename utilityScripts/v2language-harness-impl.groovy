@@ -8,9 +8,21 @@
 //                      runs it in a class loader of its own, which is closed afterwards unless keepClasses is true,
 //                      so the next run never sees the classes of this one. Returns the script's value as "result",
 //                      everything it printed as "output", and writes both to a log file under logs/.
-//   POST /load-sysml   {"filePath": "..." | "sysmlText": "...", "persist": true}
+//   POST /load-sysml   {"filePath": "..." | "sysmlText": "...", "persist": true,
+//                       "newProject": false, "projectName": "...", "libraries": [...], "ifMissing": "..."}
 //                      parses, links and validates; with persist (the default) the model is copied into the open
-//                      project, without it nothing is changed and only the diagnostics come back.
+//                      project, without it nothing is changed and only the diagnostics come back. When no project
+//                      is open, or newProject is true, a new SysML v2 project is created first; libraries are then
+//                      loaded as in /use-library before the text is parsed.
+//   POST /new-project  {"name": "...", "libraries": ["simulation"], "ifMissing": "<qualified name>"}
+//                      creates a new SysML v2 project (SysMLProjectHelper.createUPSProject), makes it the active
+//                      project and loads the libraries into it.
+//   POST /use-library  {"libraries": ["simulation"], "ifMissing": "<qualified name>"}
+//                      loads model libraries into the active project. A library is a name from LIBRARIES (simulation,
+//                      validation, customization: the 3DS libraries under <install>/modelLibraries) or a path to an
+//                      .mdzip/.mdszip file. With ifMissing nothing is loaded when that qualified name already
+//                      resolves, so a caller can ask "load the simulation library when needed", e.g. with
+//                      "ifMissing": "DassaultSystemesValidation::CoreValidationComponents::Suite".
 //   POST /reset        {"windows": true, "sessions": true, "classes": true}
 //                      closes the windows that scripts registered, cancels a session a script left open and drops
 //                      the class loaders of previous runs. This is what to call between tests instead of stopping
@@ -29,6 +41,10 @@ import com.dassault_systemes.modeler.kerml.model.kerml.Element
 import com.dassault_systemes.modeler.kerml.model.kerml.Namespace
 import com.dassault_systemes.modeler.kerml.esi.feature.KerMLProjectFeature
 import com.nomagic.magicdraw.openapi.uml.SessionManager
+import com.nomagic.magicdraw.core.project.ProjectDescriptorsFactory
+import com.dassault_systemes.modeler.kerml.model.RootNamespaces
+import com.dassault_systemes.modeler.magic.sysml.core.SysMLProjectHelper
+import javax.swing.SwingUtilities
 
 class HarnessImpl {
 
@@ -78,10 +94,14 @@ class HarnessImpl {
             loadSysml(exchange)
         } else if ("/reset".equals(path)) {
             reset(exchange)
+        } else if ("/new-project".equals(path)) {
+            newProject(exchange)
+        } else if ("/use-library".equals(path)) {
+            useLibrary(exchange)
         } else {
             respond(exchange, 404, [success: false, error: "no endpoint " + path,
-                                    endpoints: ["/status", "/scripts", "/run-script", "/load-sysml", "/reset",
-                                                "/reload", "/ping", "/shutdown"]])
+                                    endpoints: ["/status", "/scripts", "/run-script", "/load-sysml", "/new-project",
+                                                "/use-library", "/reset", "/reload", "/ping", "/shutdown"]])
         }
     }
 
@@ -229,12 +249,20 @@ class HarnessImpl {
             respond(exchange, 405, [success: false, error: "POST only"])
             return
         }
+        Map request = Json.decode(new String(exchange.getRequestBody().readAllBytes(), "UTF-8"))
         def project = Application.getInstance().getProject()
-        if (project == null) {
-            respond(exchange, 500, [success: false, error: "No active MagicDraw project!"])
+        List libraries = []
+        try {
+            if (project == null || Boolean.TRUE.equals(request.get("newProject"))) {
+                project = createProject((String) request.get("projectName"))
+            }
+            libraries = useLibraries(project, request.get("libraries"), (String) request.get("ifMissing"))
+        } catch (Throwable t) {
+            lastError = [endpoint: "/load-sysml", error: t.toString(), at: new Date().toString()]
+            log("Preparing the project failed: " + t, t)
+            respond(exchange, 500, [success: false, error: "Preparing the project failed: " + t, stackTrace: stackTrace(t)])
             return
         }
-        Map request = Json.decode(new String(exchange.getRequestBody().readAllBytes(), "UTF-8"))
         String sysmlText = (String) request.get("sysmlText")
         String filePath = (String) request.get("filePath")
         if (sysmlText == null && filePath != null) {
@@ -261,7 +289,9 @@ class HarnessImpl {
             def diags = buildResult.getDiagnostics() ?: []
             List diagnostics = []
             for (Object d : diags) {
-                diagnostics.add([severity: String.valueOf(d.getSeverity()), line: d.getLine(), message: String.valueOf(d.getMessage())])
+                // the diagnostic classes differ: some have getLine, others only getStartLine/getEndLine
+                Object line = d.respondsTo("getLine") ? d.getLine() : (d.respondsTo("getStartLine") ? d.getStartLine() : null)
+                diagnostics.add([severity: String.valueOf(d.getSeverity()), line: line, message: String.valueOf(d.getMessage())])
             }
             List errors = diagnostics.findAll { "ERROR".equals(it.get("severity")) }
             long durationMs = System.currentTimeMillis() - startedAt
@@ -291,7 +321,8 @@ class HarnessImpl {
             projectFeature.addCommonData(persistentNs)
             SessionManager.getInstance().closeSession(project)
             respond(exchange, 200, [success: true, message: "SysML loaded successfully", diagnostics: diagnostics,
-                                    durationMs: System.currentTimeMillis() - startedAt, persisted: true])
+                                    durationMs: System.currentTimeMillis() - startedAt, persisted: true,
+                                    project: String.valueOf(project.getName()), libraries: libraries])
         } catch (Throwable t) {
             cancelSession(project)
             lastError = [endpoint: "/load-sysml", error: t.toString(), at: new Date().toString()]
@@ -359,6 +390,159 @@ class HarnessImpl {
             closedLoaders + " class loader(s) closed")
         respond(exchange, 200, [success: true, closedWindows: closedWindows, cancelledSession: cancelledSession,
                                 closedLoaders: closedLoaders])
+    }
+
+    void newProject(HttpExchange exchange) {
+        if (!"POST".equals(exchange.getRequestMethod())) {
+            respond(exchange, 405, [success: false, error: "POST only"])
+            return
+        }
+        Map request = Json.decode(new String(exchange.getRequestBody().readAllBytes(), "UTF-8"))
+        try {
+            def project = createProject((String) request.get("name"))
+            List libraries = useLibraries(project, request.get("libraries"), (String) request.get("ifMissing"))
+            respond(exchange, 200, [success: true, project: String.valueOf(project.getName()), libraries: libraries])
+        } catch (Throwable t) {
+            lastError = [endpoint: "/new-project", error: t.toString(), at: new Date().toString()]
+            log("New project failed: " + t, t)
+            respond(exchange, 500, [success: false, error: t.toString(), stackTrace: stackTrace(t)])
+        }
+    }
+
+    void useLibrary(HttpExchange exchange) {
+        if (!"POST".equals(exchange.getRequestMethod())) {
+            respond(exchange, 405, [success: false, error: "POST only"])
+            return
+        }
+        Map request = Json.decode(new String(exchange.getRequestBody().readAllBytes(), "UTF-8"))
+        def project = Application.getInstance().getProject()
+        if (project == null) {
+            respond(exchange, 500, [success: false, error: "No active project; POST /new-project first"])
+            return
+        }
+        Object libraries = request.get("libraries") != null ? request.get("libraries")
+                         : (request.get("library") != null ? [request.get("library")] : null)
+        try {
+            List loaded = useLibraries(project, libraries, (String) request.get("ifMissing"))
+            respond(exchange, 200, [success: true, project: String.valueOf(project.getName()), libraries: loaded])
+        } catch (Throwable t) {
+            lastError = [endpoint: "/use-library", error: t.toString(), at: new Date().toString()]
+            log("Use library failed: " + t, t)
+            respond(exchange, 500, [success: false, error: t.toString(), stackTrace: stackTrace(t)])
+        }
+    }
+
+    // --- projects and libraries ---------------------------------------------------------------------------------
+
+    /** Model libraries known by name; each is a file under <install>/modelLibraries. */
+    static final Map LIBRARIES = [
+        simulation   : "3DS Simulation Customization.mdszip",                  // SysML v2 simulation/execution
+        validation   : "3DS Specification And Validation Customization.mdszip",
+        customization: "3DS SysML Customization.mdszip"
+    ]
+
+    /** Creates a SysML v2 project from the SysML v2 template; it becomes the active project. */
+    Object createProject(String name) {
+        String projectName = (name == null || name.trim().isEmpty()) ? "SysMLv2Harness-" + new Date().format("yyyyMMdd-HHmmss") : name
+        Object project = onEdt { SysMLProjectHelper.createUPSProject(projectName) }
+        if (project == null) {
+            throw new IllegalStateException("SysMLProjectHelper.createUPSProject(" + projectName + ") returned null")
+        }
+        log("Created SysML v2 project " + projectName)
+        return project
+    }
+
+    /**
+     * Loads each library into the project with ProjectsManager.useModule. When ifMissing is given and that qualified
+     * name already resolves, nothing is loaded. Returns one entry per library, and a last entry with the ifMissing check.
+     */
+    List useLibraries(Object project, Object libraries, String ifMissing) {
+        List results = []
+        if (!(libraries instanceof Collection) || ((Collection) libraries).isEmpty()) {
+            return results
+        }
+        if (ifMissing != null && resolves(project, ifMissing)) {
+            results.add([skipped: true, reason: ifMissing + " already resolves"])
+            return results
+        }
+        for (Object library : (Collection) libraries) {
+            File file = libraryFile(String.valueOf(library))
+            if (!file.isFile()) {
+                throw new FileNotFoundException("No library file " + file.getAbsolutePath() + " (known names: " + LIBRARIES.keySet() + ")")
+            }
+            def descriptor = ProjectDescriptorsFactory.createProjectDescriptor(file.toURI())
+            Object used = onEdt { Application.getInstance().getProjectsManager().useModule(project, descriptor) }
+            log("Used library " + file.getName() + " in " + project.getName() + ": " + used)
+            results.add([library: String.valueOf(library), file: file.getAbsolutePath(), used: used])
+        }
+        if (ifMissing != null) {
+            results.add([check: ifMissing, resolves: resolves(project, ifMissing)])
+        }
+        return results
+    }
+
+    File libraryFile(String nameOrPath) {
+        String fileName = (String) LIBRARIES.get(nameOrPath)
+        return fileName == null ? new File(nameOrPath) : new File(installRoot(), "modelLibraries/" + fileName)
+    }
+
+    /** <install>, from -Dsysmlv2.harness.installRoot or else from the jar that holds Application (<install>/lib/core-*.jar). */
+    File installRoot() {
+        String property = System.getProperty("sysmlv2.harness.installRoot")
+        if (property != null && !property.trim().isEmpty()) {
+            return new File(property)
+        }
+        File jar = new File(Application.class.getProtectionDomain().getCodeSource().getLocation().toURI())
+        return jar.getParentFile().getParentFile()
+    }
+
+    boolean resolves(Object project, String qualifiedName) {
+        return findByQualifiedName(project, qualifiedName) != null
+    }
+
+    /**
+     * The element with this qualified name, or null. Walks down from the root namespaces one name segment at a time
+     * with Element.getName/getOwnedElement: Cameo 2026x declares Namespace.resolveGlobal but does not implement it
+     * (UnsupportedOperationException).
+     */
+    Object findByQualifiedName(Object project, String qualifiedName) {
+        List<String> segments = qualifiedName.split('::').collect { String s -> s.trim().replaceAll(/^'(.*)'$/, '$1') }
+        List level = new ArrayList(RootNamespaces.getAllRoots(project))
+        for (String segment : segments) {
+            List next = []
+            for (Object owner : level) {
+                for (Object child : ((Element) owner).getOwnedElement()) {
+                    if (child instanceof Element && segment == ((Element) child).getName()) {
+                        next.add(child)
+                    }
+                }
+            }
+            if (next.isEmpty()) {
+                return null
+            }
+            level = next
+        }
+        return level.get(0)
+    }
+
+    /** Runs the closure on the Swing thread (project creation and module loading open dialogs and change the GUI). */
+    Object onEdt(Closure work) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            return work.call()
+        }
+        Object[] result = new Object[1]
+        Throwable[] failure = new Throwable[1]
+        SwingUtilities.invokeAndWait {
+            try {
+                result[0] = work.call()
+            } catch (Throwable t) {
+                failure[0] = t
+            }
+        }
+        if (failure[0] != null) {
+            throw failure[0]
+        }
+        return result[0]
     }
 
     // --- helpers ------------------------------------------------------------------------------------------------

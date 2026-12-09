@@ -73,6 +73,7 @@ class HarnessBootstrap {
             candidates.add(property)
         }
         candidates.add(new File(System.getProperty("user.home"), "Documents/GitHub/sysmlv2-validator/utilityScripts").getAbsolutePath())
+        candidates.add(new File(System.getProperty("user.home"), "Desktop/git/sysmlv2-validator/utilityScripts").getAbsolutePath())
         candidates.add("E:/_Documents/git/sysml-validator/utilityScripts")
         for (Object c : candidates) {
             File dir = new File(c.toString())
