@@ -694,8 +694,8 @@ transitionUsage
 satisfyRequirement
       : ASSERT? NOT? SATISFY REQUIREMENT usageName? featureRelationships? (BY expression)? requirementBody?
       | ASSERT? NOT? SATISFY CONCERN expression (BY expression)? featureRelationships? requirementBody? // accepted before
-      | ASSERT? NOT? SATISFY expression (BY expression)? featureRelationships? requirementBody?
-      | ASSERT? NOT? SATISFY featureRelationships (BY expression)? requirementBody?
+      | ASSERT? NOT? SATISFY ( expression (BY expression)? featureRelationships?
+                             | featureRelationships (BY expression)? ) requirementBody? // second form: accepted before, not SysML
       ;
 
 // SysML v2 8.2.2.14.2: ( 'allocation' UsageDeclaration ( 'allocate' ConnectorPart )? | 'allocate' ConnectorPart ) UsageBody,
@@ -709,15 +709,19 @@ allocateUsage
 // declared ('perform action a { }', 'exhibit state s { }'); without it, it references an existing one ('perform a;').
 performUsage
     : PERFORM expression (BY expression)? featureRelationships? usageBody?
-    | PERFORM ACTION usageName? featureRelationships? usageBody?
-    | PERFORM ACTION expression (BY expression)? featureRelationships? usageBody? // accepted before: 'perform action a.b;'
+    // the first inner form wins when both match ('perform action a;' declares a); the second is accepted before, not
+    // SysML: 'perform action a.b;'
+    | PERFORM ACTION ( usageName? featureRelationships? usageBody?
+                     | expression (BY expression)? featureRelationships? usageBody? )
     ;
 
 exhibitUsage
     : EXHIBIT expression (BY expression)? featureRelationships? usageBody?
-    | EXHIBIT PARALLEL? STATE usageName? PARALLEL? featureRelationships? stateUsageBody
-    | EXHIBIT STATE expression (BY expression)? featureRelationships? usageBody? // accepted before: 'exhibit state a.b;'
-    | EXHIBIT PARALLEL? usageName? PARALLEL? featureRelationships? stateUsageBody
+    // the first inner form wins when both match ('exhibit state s;' declares s); the second is accepted before, not
+    // SysML: 'exhibit state a.b;'
+    | EXHIBIT ( PARALLEL? STATE usageName? PARALLEL? featureRelationships? stateUsageBody
+              | STATE expression (BY expression)? featureRelationships? usageBody? )
+    | EXHIBIT PARALLEL? usageName? PARALLEL? featureRelationships? stateUsageBody // 'exhibit s parallel { }' references s
     ;
 
 includeUsage

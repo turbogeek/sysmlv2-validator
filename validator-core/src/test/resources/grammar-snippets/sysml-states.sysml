@@ -28,3 +28,16 @@ package SysmlStates {
         then state waiting { }
     }
 }
+
+// An exhibit that references an inherited state and gives it a parallel body (SysML v2 8.2.2.18: 'exhibit'
+// OwnedReferenceSubsetting ... StateUsageBody, whose 'parallel' comes before '{')
+package ExhibitParallel {
+    state def Moods;
+    part def Bob { exhibit state moods : Moods; }
+    part def SuperBob :> Bob {
+        exhibit moods parallel {
+            state hungry;
+            state heroic;
+        }
+    }
+}
