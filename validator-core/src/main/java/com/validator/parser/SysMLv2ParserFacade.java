@@ -497,6 +497,18 @@ public class SysMLv2ParserFacade {
             List<SyntaxError> accepted = new ArrayList<>(
                 MisspelledKeywordCheck.check(tree, tokens, errorListener.keywordEngine));
             accepted.addAll(ImportVisibilityCheck.check(tree));
+            if (fileName != null && (fileName.toLowerCase().endsWith(".kerml") || fileName.toLowerCase().endsWith(".sysml"))) {
+                accepted.addAll(DialectKeywordCheck.check(tokens, fileName.toLowerCase().endsWith(".kerml")));
+            }
+            if (fileName != null && fileName.toLowerCase().endsWith(".kerml")) {
+                accepted.addAll(TypeDeclarationCheck.check(tree));
+                accepted.addAll(SubsettingAccessCheck.check(tree));
+                accepted.addAll(InheritedNameCheck.check(tree));
+                accepted.addAll(ClassifierKindCheck.check(tree));
+                accepted.addAll(FeatureDeclarationCheck.check(tree, tokens));
+                accepted.addAll(NamespaceAccessCheck.check(tree));
+                accepted.addAll(MetadataCheck.check(tree));
+            }
             if (errors.isEmpty()) {
                 accepted.addAll(MissingTerminatorCheck.check(tree, tokens));
             }
@@ -645,7 +657,7 @@ public class SysMLv2ParserFacade {
     }
 
     /**
-     * KerML reserved words (KerML 8.2.2.1.2). The lexer is shared with SysML, whose additional
+     * KerML reserved words (KerML 8.2.2.6, plus "new", which the Pilot 0.63.0 also rejects as a name). The lexer is shared with SysML, whose additional
      * reserved words ('part', 'state', 'entry', 'frame', 'accept', ...) are ordinary names in a
      * .kerml file; the standard library's kernel files rely on that.
      */
@@ -656,7 +668,7 @@ public class SysMLv2ParserFacade {
         "disjoining", "disjoint", "doc", "else", "end", "expr", "false", "feature", "featured", "featuring",
         "filter", "first", "flow", "for", "from", "function", "hastype", "if", "implies", "import", "in",
         "inout", "interaction", "intersects", "inv", "inverse", "inverting", "istype", "language", "library",
-        "locale", "loop", "member", "meta", "metaclass", "metadata", "multiplicity", "namespace", "new",
+        "locale", "member", "meta", "metaclass", "metadata", "multiplicity", "namespace", "new",
         "nonunique", "not", "null", "of", "or", "ordered", "out", "package", "portion", "predicate", "private",
         "protected", "public", "redefines", "redefinition", "references", "rep", "return", "specialization",
         "specializes", "standard", "step", "struct", "subclassifier", "subset", "subsets", "subtype",

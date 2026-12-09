@@ -8,7 +8,7 @@ package KermlFeatures {
     feature whole : Thing;
     feature piece : Thing;
     feature holder : Thing inverse of whole;
-    var feature counter : Thing;
+    struct Tally { var feature counter : Thing; } // var needs an occurrence type (KerML 7.4.3)
     composite feature body : Thing;
     portion slice : Thing;
     step move;

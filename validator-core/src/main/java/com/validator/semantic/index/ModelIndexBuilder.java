@@ -32,14 +32,19 @@ public final class ModelIndexBuilder {
         private final List<ReferenceSite> sites;
         private final List<NameUse> uses;
         private final Map<IndexedElement.ImportRecord, int[]> importSpans;
+        private final List<ConnectorSite> connectors;
 
         Result(List<IndexedElement> elements, List<ReferenceSite> sites, List<NameUse> uses,
-                Map<IndexedElement.ImportRecord, int[]> importSpans) {
+                Map<IndexedElement.ImportRecord, int[]> importSpans, List<ConnectorSite> connectors) {
             this.elements = elements;
             this.sites = sites;
             this.uses = uses;
             this.importSpans = importSpans;
+            this.connectors = connectors;
         }
+
+        /** Typed connection and interface usages and the feature chains they connect (with {@code collectSites}). */
+        public List<ConnectorSite> getConnectors() { return connectors; }
 
         public List<IndexedElement> getElements() { return elements; }
         public List<ReferenceSite> getSites() { return sites; }
@@ -84,6 +89,7 @@ public final class ModelIndexBuilder {
     private final List<ReferenceSite> sites = new ArrayList<>();
     private final List<NameUse> uses = new ArrayList<>();
     private final Map<IndexedElement.ImportRecord, int[]> importSpans = new java.util.IdentityHashMap<>();
+    private final List<ConnectorSite> connectors = new ArrayList<>();
     private int anonymousCount;
     /** The last declaration, when it ended without ';' or '}' (its header may continue in the next rule). */
     private IndexedElement unterminated;
@@ -127,7 +133,8 @@ public final class ModelIndexBuilder {
             }
             root.imports.clear();
         }
-        return new Result(new ArrayList<>(builder.elements.values()), builder.sites, builder.uses, builder.importSpans);
+        return new Result(new ArrayList<>(builder.elements.values()), builder.sites, builder.uses, builder.importSpans,
+            builder.connectors);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -142,6 +149,7 @@ public final class ModelIndexBuilder {
         }
         if (collectSites) {
             recordUse(ctx, scope);
+            recordConnector(ctx, scope);
         }
         if (collectSites && recordSite(ctx, scope, headerOwnerKind)) {
             return;
@@ -770,6 +778,62 @@ public final class ModelIndexBuilder {
     }
 
     /** Records reference sites; returns true when the node is fully handled. */
+    /**
+     * A connection or interface usage typed by a definition and connecting plain feature chains
+     * ({@code interface i : I connect a.p to b.q;}): kept for {@link ConnectorEndChecker}.
+     */
+    private void recordConnector(ParserRuleContext ctx, String scope) {
+        SysMLv2Parser.FeatureRelationshipsContext relationships;
+        SysMLv2Parser.ConnectionEndpointsContext endpoints;
+        if (ctx instanceof SysMLv2Parser.InterfaceUsageContext i) {
+            relationships = i.featureRelationships();
+            endpoints = i.connectionEndpoints();
+        } else if (ctx instanceof SysMLv2Parser.ConnectionUsageContext c) {
+            relationships = c.featureRelationships();
+            endpoints = c.connectionEndpoints();
+        } else {
+            return;
+        }
+        if (relationships == null || endpoints == null) {
+            return;
+        }
+        SysMLv2Parser.TypingClauseContext typing = null;
+        for (SysMLv2Parser.FeatureRelationshipContext r : relationships.featureRelationship()) {
+            typing = firstTyping(r);
+            if (typing != null) {
+                break;
+            }
+        }
+        if (typing == null || typing.qualifiedName().size() != 1) {
+            return;
+        }
+        List<List<String>> ends = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        for (SysMLv2Parser.ConnectionEndContext end : endpoints.connectionEnd()) {
+            String text = end.expression() == null ? "" : end.expression().getText();
+            texts.add(text);
+            ends.add(end.name() == null && text.matches("[A-Za-z_][\\w]*(\\.[A-Za-z_][\\w]*)*")
+                ? List.of(text.split("\\.")) : null);
+        }
+        boolean conjugated = typing.TILDE() != null && !typing.TILDE().isEmpty();
+        Token at = ctx.getStart();
+        connectors.add(new ConnectorSite(segments(typing.qualifiedName(0)), conjugated, ends, texts, scope,
+            at.getLine(), at.getCharPositionInLine()));
+    }
+
+    private static SysMLv2Parser.TypingClauseContext firstTyping(ParseTree node) {
+        if (node instanceof SysMLv2Parser.TypingClauseContext t) {
+            return t;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            SysMLv2Parser.TypingClauseContext t = firstTyping(node.getChild(i));
+            if (t != null) {
+                return t;
+            }
+        }
+        return null;
+    }
+
     private boolean recordSite(ParserRuleContext ctx, String scope, String headerOwnerKind) {
         if (ctx instanceof SysMLv2Parser.TypingClauseContext typing) {
             for (SysMLv2Parser.QualifiedNameContext q : typing.qualifiedName()) {

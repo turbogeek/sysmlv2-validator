@@ -872,23 +872,28 @@ messageUsage
 
 // SysML v2 8.2.2.3: 'dependency' ( Identification 'from' )? client ( ',' client )* 'to' supplier ( ',' supplier )*
 // RelationshipBody, where RelationshipBody = ';' | '{' ... '}' (e.g. an owned doc)
+// SysML v2 8.2.2.3: 'dependency' ( Identification 'from' )? client ( ',' client )* 'to' supplier ( ',' supplier )*,
+// so a name needs 'from' ('dependency d from a to b;') and 'dependency a to b;' has client a and no name
 dependencyDeclaration
-    : DEPENDENCY usageName? (FROM expression (COMMA expression)*)? TO expression (COMMA expression)* usageBody
+    : DEPENDENCY (usageName? FROM)? expression (COMMA expression)* TO expression (COMMA expression)* usageBody
     ;
 
 // SysML v2 8.2.2.27: 'metadata' MetadataUsageDeclaration ( 'about' Annotation ( ',' Annotation )* )? MetadataBody,
 // e.g. 'metadata SafetyFeature about vehicle::seatBelt, vehicle::bumper;'
+// SysML v2 8.2.2.27: MetadataUsageDeclaration = ( Identification ( ':' | 'typed' 'by' ) )? OwnedFeatureTyping, so
+// 'metadata Approval about x;' is an unnamed usage typed by Approval, and a name needs ':' ('metadata a : Approval')
 metadataUsage
-    : METADATA usageName? featureRelationships? (ABOUT qualifiedName (COMMA qualifiedName)*)? (SEMICOLON | metadataBody)?
+    : METADATA metadataDeclaredName? qualifiedName (ABOUT qualifiedName (COMMA qualifiedName)*)? (SEMICOLON | metadataBody)?
     ;
 
 metadataBody
     : LBRACE metadataBodyElement* RBRACE
     ;
 
+// SysML v2 8.2.2.27: MetadataBodyUsage = 'ref'? ( ':>>' | 'redefines' )? OwnedRedefinition ... ValuePart? MetadataBody
 metadataBodyElement
-    : usageName EQUALS expression SEMICOLON
-    | usageName metadataBody
+    : REF? (REDEFINES_OP | REDEFINES)? usageName EQUALS expression SEMICOLON
+    | REF? (REDEFINES_OP | REDEFINES)? usageName metadataBody
     | metadataAnnotation
     ;
 
@@ -953,6 +958,7 @@ kermlOnlyKeyword
     : NAMESPACE | DATATYPE | CLASS | STRUCT | ASSOC | BEHAVIOR | STEP | FUNCTION | PREDICATE
     | INTERACTION | METACLASS | CLASSIFIER | TYPE | FEATURE | CONNECTOR | INV
     | BOOL | EXPR | VAR | INVERSE | SUBSET | SUBCLASSIFIER | SUBTYPE | SPECIALIZATION | REDEFINITION
+    | CHAINS | FEATURING | TYPING | INVERTING | CONJUGATION | CONJUGATE | DISJOINING
     ;
 
 // KerML relationship members (KerML 8.2.3.3): 'subset a.b subsets c.d;', 'subclassifier A specializes B;'
@@ -960,7 +966,15 @@ kermlRelationshipMember
     : (SPECIALIZATION usageName?)? (SUBTYPE | SUBCLASSIFIER) featureChain (SPECIALIZES | SPECIALIZES_OP) featureChain usageBody
     | (SPECIALIZATION usageName?)? SUBSET featureChain (SUBSETS | SPECIALIZES_OP) featureChain usageBody
     | (SPECIALIZATION usageName?)? REDEFINITION featureChain (REDEFINES | REDEFINES_OP) featureChain usageBody
-    | DISJOINT featureChain FROM featureChain usageBody
+    | (DISJOINING usageName?)? DISJOINT featureChain FROM featureChain usageBody
+    // KerML 8.2.3.3 Conjugation: 'conjugation c1 conjugate Conjugate1 conjugates Original;', 'conjugate A ~ B;'
+    | (CONJUGATION usageName?)? CONJUGATE featureChain (CONJUGATES | TILDE) featureChain usageBody
+    // KerML 8.2.4.1 FeatureTyping: 'specialization t1 typing f typed by B;', 'typing g : A;'
+    | (SPECIALIZATION usageName?)? TYPING featureChain (COLON | TYPED_BY) featureChain usageBody
+    // KerML 8.2.4.1 TypeFeaturing: 'featuring F of y by C;', 'featuring y by C;'
+    | FEATURING (usageName OF)? featureChain BY featureChain usageBody
+    // KerML 8.2.4.1 FeatureInverting: 'inverse B::g of A::f;', 'inverting Invert inverse B::g.f of A::h;'
+    | (INVERTING usageName?)? INVERSE featureChain OF featureChain usageBody
     ;
 
 // Words that the lexer has keyword tokens for although no parser rule uses them and SysML v2 does not reserve them
@@ -968,12 +982,9 @@ kermlRelationshipMember
 // NonReservedWordNameTest keeps this list to exactly the keyword tokens that no other rule refers to.
 nonReservedKeyword
     : ANY
-    | CHAINS
-    | FEATURING
     | INVERSES
     | MULTIPLICITY
     | SEQUENCE
-    | TYPING
     | VALUE
     ;
 
@@ -1020,6 +1031,7 @@ featureRelationship
     | crossesClause
     | FEATURED_BY qualifiedName (COMMA qualifiedName)* // KerML TypeFeaturingPart: 'feature f : A featured by C;'
     | INVERSE OF (featureChain | qualifiedName)
+    | CHAINS (featureChain | qualifiedName) // KerML ChainingPart: 'feature b_f_a chains b.f.a;'
     | multiplicityClause
     | valueInit
     | READONLY
@@ -1050,7 +1062,7 @@ crossesClause
     ;
 
 conjugatesClause
-    : (TILDE | CONJUGATES) qualifiedName // Reference: SysMLv2.md, Section 7.12.3 / Line 2158
+    : (TILDE | CONJUGATES) (featureChain | qualifiedName) // Reference: SysMLv2.md, Section 7.12.3 / Line 2158
     ;
 
 // SysML DEFINED_BY = ':' | 'defined' 'by'; KerML TYPED_BY = ':' | 'typed' 'by' (both lexed as compound keywords)
@@ -1597,8 +1609,8 @@ equalityExpression
     ;
 
 classificationExpression
-    : rangeExpression ((HASTYPE | ISTYPE | AT_SIGN | META | AS) qualifiedName)?
-    | (HASTYPE | ISTYPE | AT_SIGN) qualifiedName
+    : rangeExpression ((HASTYPE | ISTYPE | AT_SIGN AT_SIGN | AT_SIGN | META | AS) qualifiedName)?
+    | (HASTYPE | ISTYPE | AT_SIGN AT_SIGN | AT_SIGN) qualifiedName
     ;
 
 rangeExpression

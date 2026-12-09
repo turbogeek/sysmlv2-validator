@@ -188,7 +188,7 @@ class KerMLParserTest {
     void testTypeDefinition() {
         String kerml = """
             package Types {
-                type Anything;
+                type Anything specializes Base::Anything;
                 type Something :> Anything;
             }
             """;
@@ -264,6 +264,8 @@ class KerMLParserTest {
         String kerml = """
             package Interactions {
                 interaction Message {
+                    end feature sender;
+                    end feature receiver;
                 }
             }
             """;
@@ -293,10 +295,15 @@ class KerMLParserTest {
             }
             """;
 
-        SysMLv2ParserFacade.ParseResult result = parserFacade.parseString(mixed, "mixed.sysml");
+        // The shared grammar reads both dialects; a file with no .sysml/.kerml extension is not dialect-checked
+        // (in a .sysml file the Pilot rejects 'datatype' and 'class', see DialectKeywordTest)
+        SysMLv2ParserFacade.ParseResult result = parserFacade.parseString(mixed, "mixed.model");
         assertFalse(result.hasErrors(), "Should parse without errors: " + result.getSyntaxErrors());
 
-        SymbolTable symbolTable = SymbolTableBuilder.build(result.getParseTree(), "mixed.sysml");
+        SysMLv2ParserFacade.ParseResult sysml = parserFacade.parseString(mixed, "mixed.sysml");
+        assertTrue(sysml.hasErrors(), "datatype and class are KerML words, not SysML v2");
+
+        SymbolTable symbolTable = SymbolTableBuilder.build(result.getParseTree(), "mixed.model");
         Collection<Symbol> symbols = symbolTable.getAllSymbols();
 
         assertTrue(symbols.stream().anyMatch(s -> s.getType() == ElementType.DATATYPE_DEFINITION),

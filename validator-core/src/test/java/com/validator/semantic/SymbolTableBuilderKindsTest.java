@@ -97,12 +97,12 @@ class SymbolTableBuilderKindsTest {
         "behavior D;                | BEHAVIOR_DEFINITION",
         "function D;                | FUNCTION_DEFINITION",
         "predicate D;               | PREDICATE_DEFINITION",
-        "interaction D;             | INTERACTION_DEFINITION",
+        "abstract interaction D;    | INTERACTION_DEFINITION",
         "metaclass D;               | METACLASS_DEFINITION",
         "classifier D;              | CLASSIFIER_DEFINITION",
         "type D specializes Base;   | TYPE_DEFINITION",
         "feature D;                 | FEATURE_DEFINITION",
-        "connector D from a to b;   | CONNECTOR_DEFINITION"
+        "feature a; feature b; connector D from a to b; | CONNECTOR_DEFINITION"
     })
     @DisplayName("KerML types, features and connectors")
     void testKermlElements(String declaration, ElementType type) {
@@ -124,7 +124,7 @@ class SymbolTableBuilderKindsTest {
 
     @ParameterizedTest(name = "{0} with a body")
     @CsvSource({
-        "class", "struct", "behavior", "function", "predicate", "interaction", "metaclass", "classifier"
+        "class", "struct", "behavior", "function", "predicate", "abstract interaction", "metaclass", "classifier"
     })
     @DisplayName("KerML classifiers qualify the names of their features")
     void testKermlScopes(String keyword) {
