@@ -159,6 +159,11 @@ public final class ModelIndexBuilder {
         }
 
         String[] declared = declaredNames(ctx);
+        if ((ctx instanceof SysMLv2Parser.AcceptClauseContext || ctx instanceof SysMLv2Parser.AcceptTransitionContext)
+                && ctx.getRuleContext(SysMLv2Parser.QualifiedNameContext.class, 0) == null) {
+            // 'accept Start then on;' types the payload by Start; only 'accept s : Start' names the payload
+            declared = null;
+        }
         if (declared != null && misreadAsName(ctx)) {
             declared = declared[1] == null ? null : new String[] {null, declared[1]};
         }
@@ -858,6 +863,81 @@ public final class ModelIndexBuilder {
             }
             return true;
         }
+        if ((ctx instanceof SysMLv2Parser.SpecializesClauseContext && !isClassifierKind(headerOwnerKind))
+                || ctx instanceof SysMLv2Parser.SubsetsClauseContext || ctx instanceof SysMLv2Parser.ReferencesClauseContext) {
+            // A usage's ':>' / 'subsets' (subsetting) and '::>' / 'references' (reference subsetting, e.g. the ends of a
+            // '#derivation connection'): the subsetted feature, resolved from the usage's namespace; for 'a.b.c' the
+            // leading name and the chain after it
+            for (int i = 0; i < ctx.getChildCount(); i++) {
+                ParseTree c = ctx.getChild(i);
+                if (c instanceof SysMLv2Parser.QualifiedNameContext q) {
+                    addSite(ReferenceSite.Kind.SUBSETTING, q, scope);
+                } else if (c instanceof SysMLv2Parser.FeatureChainContext f) {
+                    leadingReference(f, scope, ReferenceSite.Kind.SUBSETTING);
+                }
+            }
+            return true;
+        }
+        if (ctx instanceof SysMLv2Parser.SatisfyRequirementContext satisfy && satisfy.REQUIREMENT() == null
+                && !satisfy.expression().isEmpty()) {
+            // 'satisfy r;' / 'satisfy r by x;': the satisfied requirement is referenced by name
+            SysMLv2Parser.QualifiedNameContext q = soleQualifiedName(satisfy.expression(0));
+            if (q != null) {
+                addSite(ReferenceSite.Kind.REFERENCE, q, scope);
+            }
+            return false;
+        }
+        if (ctx instanceof SysMLv2Parser.AcceptTransitionContext || ctx instanceof SysMLv2Parser.AcceptClauseContext) {
+            // 'accept Start then on;': the payload is typed by Start (OwnedFeatureTyping); 'accept s : Start' names it
+            SysMLv2Parser.UsageNameContext un = ctx.getRuleContext(SysMLv2Parser.UsageNameContext.class, 0);
+            SysMLv2Parser.QualifiedNameContext typed = ctx.getRuleContext(SysMLv2Parser.QualifiedNameContext.class, 0);
+            SysMLv2Parser.FeatureChainContext chain = ctx.getRuleContext(SysMLv2Parser.FeatureChainContext.class, 0);
+            if (chain != null && chain.DOT().isEmpty()) {
+                // 'accept Start' parses as a feature chain of one or more '::' segments: the payload type
+                List<String> segs = new ArrayList<>();
+                for (SysMLv2Parser.NameContext n : chain.name()) {
+                    segs.add(normalize(n.getText()));
+                }
+                Token t = chain.getStart();
+                sites.add(new ReferenceSite(ReferenceSite.Kind.TYPE, segs, chain.getText(), scope, t.getLine(), t.getCharPositionInLine()));
+            } else if (typed != null) {
+                addSite(ReferenceSite.Kind.TYPE, typed, scope);
+            } else if (un != null && un.name() != null && un.shortName() == null) {
+                Token t = un.getStart();
+                List<String> segs = List.of(normalize(un.name().getText()));
+                sites.add(new ReferenceSite(ReferenceSite.Kind.TYPE, segs, un.getText(), scope, t.getLine(), t.getCharPositionInLine()));
+                uses.add(new NameUse(segs, scope, false, t.getLine(), t.getCharPositionInLine()));
+            }
+            viaSites(ctx, scope);
+            return false;
+        }
+        if ((ctx instanceof SysMLv2Parser.ExhibitUsageContext || ctx instanceof SysMLv2Parser.PerformUsageContext)
+                && ctx.getChildCount() > 1 && ctx.getChild(1) instanceof SysMLv2Parser.ExpressionContext e
+                && ctx.getRuleContext(SysMLv2Parser.FeatureRelationshipsContext.class, 0) == null) {
+            // 'exhibit s;' / 'perform a;': the referenced state or action. With a typing ('perform a : A;') the
+            // form is ambiguous in practice (often meant as a declaration), so it is not checked.
+            SysMLv2Parser.QualifiedNameContext q = soleQualifiedName(e);
+            if (q != null) {
+                addSite(ReferenceSite.Kind.REFERENCE, q, scope);
+            }
+            return false;
+        }
+        if (ctx instanceof SysMLv2Parser.ConnectionEndContext end && end.expression() != null
+                && !(end.getParent() instanceof SysMLv2Parser.SuccessionEndpointsContext)) {
+            // 'connect a.p to b.q': the leading name of each end ('a', 'b'); later segments are features of its type
+            leadingReference(end.expression(), scope);
+            return false;
+        }
+        if (ctx instanceof SysMLv2Parser.NewExpressionContext created && created.qualifiedName() != null) {
+            // 'send new Start() via p': the signal type
+            addSite(ReferenceSite.Kind.TYPE, created.qualifiedName(), scope);
+            return false;
+        }
+        if (ctx instanceof SysMLv2Parser.DoActionClauseContext || ctx instanceof SysMLv2Parser.EffectClauseContext
+                || ctx instanceof SysMLv2Parser.SendStatementContext || ctx instanceof SysMLv2Parser.SendUsageContext) {
+            viaSites(ctx, scope);
+            return false;
+        }
         if (ctx instanceof SysMLv2Parser.MetadataAnnotationContext meta && !meta.qualifiedName().isEmpty()) {
             addSite(ReferenceSite.Kind.METADATA, meta.qualifiedName(0), scope);
             return false;
@@ -875,6 +955,92 @@ public final class ModelIndexBuilder {
             && !kind.equals("FeatureDefinition")
             && !kind.equals("ConnectorDefinition")
             && !kind.equals("BindingConnectorDefinition");
+    }
+
+    /** A reference site for the qualified name an expression starts with ('a::b' of 'a::b.c.d'). */
+    private void leadingReference(ParserRuleContext e, String scope) {
+        leadingReference(e, scope, ReferenceSite.Kind.REFERENCE);
+    }
+
+    private void leadingReference(ParserRuleContext e, String scope, ReferenceSite.Kind kind) {
+        ParserRuleContext node = e;
+        while (node != null) {
+            if (node instanceof SysMLv2Parser.PrimaryExpressionContext pe && pe.getChildCount() > 1
+                    && pe.getChild(0) instanceof SysMLv2Parser.BaseExpressionContext base
+                    && soleQualifiedName(base) != null) {
+                // 'a.b.c': the name a followed by '.b' and '.c' suffixes
+                SysMLv2Parser.QualifiedNameContext q = soleQualifiedName(base);
+                List<String> chain = new ArrayList<>();
+                for (int i = 1; i < pe.getChildCount(); i++) {
+                    ParseTree c = pe.getChild(i);
+                    if (c instanceof SysMLv2Parser.SequenceSuffixContext sfx && sfx.getChildCount() == 2
+                            && ".".equals(sfx.getChild(0).getText()) && sfx.getChild(1) instanceof SysMLv2Parser.NameContext n) {
+                        chain.add(normalize(n.getText()));
+                    } else {
+                        break;
+                    }
+                }
+                Token t = q.getStart();
+                sites.add(new ReferenceSite(kind, segments(q), pe.getText(), scope, t.getLine(),
+                    t.getCharPositionInLine(), chain));
+                return;
+            }
+            if (node instanceof SysMLv2Parser.QualifiedNameContext q) {
+                addSite(kind, q, scope);
+                return;
+            }
+            if (node instanceof SysMLv2Parser.FeatureChainContext f) {
+                List<String> segs = new ArrayList<>();
+                segs.add(normalize(f.name(0).getText()));
+                List<String> chain = new ArrayList<>();
+                boolean dotted = false;
+                for (int i = 1; i < f.getChildCount() - 1; i += 2) {
+                    String op = f.getChild(i).getText();
+                    if (!dotted && "::".equals(op)) {
+                        segs.add(normalize(f.getChild(i + 1).getText()));
+                    } else if (".".equals(op)) {
+                        dotted = true;
+                        chain.add(normalize(f.getChild(i + 1).getText()));
+                    } else {
+                        break;
+                    }
+                }
+                Token t = f.getStart();
+                sites.add(new ReferenceSite(kind, segs, f.getText(), scope, t.getLine(),
+                    t.getCharPositionInLine(), chain));
+                return;
+            }
+            ParserRuleContext first = null;
+            for (int i = 0; i < node.getChildCount(); i++) {
+                if (node.getChild(i) instanceof ParserRuleContext r) {
+                    first = r;
+                    break;
+                } else if (node.getChild(i) instanceof TerminalNode) {
+                    return;                   // starts with a token (literal, 'new', '(' ...): nothing to check
+                }
+            }
+            if (first == null || first.getStart() != e.getStart()) {
+                return;
+            }
+            node = first;
+        }
+    }
+
+    /** 'via p': the port (or other feature) the signal is sent or accepted through, when it is a plain name. */
+    private void viaSites(ParserRuleContext ctx, String scope) {
+        for (int i = 0; i + 1 < ctx.getChildCount(); i++) {
+            // 'via p' names the sending port, 'to a.b' the receiving feature (its leading name and the chain after it)
+            if (ctx.getChild(i) instanceof TerminalNode t
+                    && (t.getSymbol().getType() == SysMLv2Parser.VIA || t.getSymbol().getType() == SysMLv2Parser.TO)
+                    && ctx.getChild(i + 1) instanceof SysMLv2Parser.ExpressionContext e) {
+                SysMLv2Parser.QualifiedNameContext q = soleQualifiedName(e);
+                if (q != null) {
+                    addSite(ReferenceSite.Kind.REFERENCE, q, scope);
+                } else {
+                    leadingReference(e, scope);
+                }
+            }
+        }
     }
 
     private void addSite(ReferenceSite.Kind kind, SysMLv2Parser.QualifiedNameContext q, String scope) {
