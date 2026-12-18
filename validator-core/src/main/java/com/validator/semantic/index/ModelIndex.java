@@ -158,6 +158,22 @@ public final class ModelIndex {
         return lookupMember(namespace, name, false, 0);
     }
 
+    /**
+     * Resolve the feature a dotted chain names after {@code feature}: like {@link #resolveMember}, but an unnamed
+     * redefinition owned by the feature ({@code part :>> gut { ... }}) comes first. Its effective name is the
+     * redefined feature's name (KerML Feature::effectiveName()), and it hides the feature it redefines, so {@code bob.gut} is
+     * bob's own {@code :>> gut} with the members declared in its body, not the inherited {@code Human::gut}.
+     */
+    public synchronized Resolution resolveFeature(String feature, String name) {
+        Set<String> redefinitions = new LinkedHashSet<>();
+        for (IndexedElement owned : ownedElements(feature)) {
+            if (owned.name == null && owned.shortName == null && name.equals(owned.effectiveName())) {
+                redefinitions.add(owned.qualifiedName);
+            }
+        }
+        return redefinitions.isEmpty() ? resolveMember(feature, name) : Resolution.found(redefinitions);
+    }
+
     /** The import through which a simple name becomes visible in a namespace. */
     public static final class ImportUse {
         private final String namespace;

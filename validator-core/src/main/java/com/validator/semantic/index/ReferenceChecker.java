@@ -81,7 +81,7 @@ public final class ReferenceChecker {
                 return null;
             }
             first = false;
-            r = index.resolveMember(owner, name);
+            r = index.resolveFeature(owner, name);
             if (r.getStatus() == ModelIndex.Status.NOT_FOUND) {
                 return new ValidationError.Builder()
                     .filePath(filePath)
