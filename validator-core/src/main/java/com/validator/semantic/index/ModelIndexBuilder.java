@@ -928,6 +928,16 @@ public final class ModelIndexBuilder {
             leadingReference(end.expression(), scope);
             return false;
         }
+        if ((ctx instanceof SysMLv2Parser.ValueInitContext || ctx instanceof SysMLv2Parser.ParameterValueInitContext)
+                && ctx.getChildCount() == 2 && ctx.getChild(1) instanceof SysMLv2Parser.ExpressionContext e) {
+            // 'part :>> heater = heater::coil;': a value that is only a qualified name with '::' names a member
+            // (a variant, an enumeration literal); a lone name or an expression is left alone
+            SysMLv2Parser.QualifiedNameContext q = soleQualifiedName(e);
+            if (q != null && q.name().size() > 1) {
+                addSite(ReferenceSite.Kind.VALUE, q, scope);
+            }
+            return false;
+        }
         if (ctx instanceof SysMLv2Parser.NewExpressionContext created && created.qualifiedName() != null) {
             // 'send new Start() via p': the signal type
             addSite(ReferenceSite.Kind.TYPE, created.qualifiedName(), scope);

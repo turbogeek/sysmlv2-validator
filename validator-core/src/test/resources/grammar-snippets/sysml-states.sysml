@@ -1,6 +1,6 @@
 // SysML v2 state bodies (SysML v2 8.2.2.18).
 // Exercises: 'out' and 'inout' parameters of a state, entry, do and exit actions that assign to a name or a feature
-// chain or perform a feature chain, an accept transition with 'via' and a 'do send' effect, and 'then state'. The
+// chain or perform a feature chain (with or without a body), an accept transition with 'via' and a 'do send' effect, and 'then state'. The
 // accept transition follows the state usage that is its source (StateBodyItem: a TargetTransitionUsageMember comes
 // right after a BehaviorUsageMember, not after an entry, do or exit action).
 package SysmlStates {
@@ -21,6 +21,9 @@ package SysmlStates {
         do assign controller.level := 4;
         exit assign mode := 0;
         exit controller.reset;
+        entry controller.reset { }
+        do controller.reset { }
+        exit controller.reset { }
 
         state off;
         state on;

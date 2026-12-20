@@ -70,6 +70,14 @@ class GrammarGapTest {
                 "package P { metadata def M { } metadata m : M; }"),
             Arguments.of("if node with plain bodies", "members.sysml", "package P { action a { if x { } else { } } }"),
             Arguments.of("assert constraint", "members.sysml", "package P { part p { assert constraint c { x > 0 } } }"),
+            Arguments.of("'do' a referenced action with a body (SysML StatePerformActionUsage)", "members.sysml",
+                "package P { state s { state a { do h.heat { in x = true; } } } }"),
+            Arguments.of("'entry' a referenced action with a body (SysML StatePerformActionUsage)", "members.sysml",
+                "package P { state s { state a { entry h.heat { in x = true; } } } }"),
+            Arguments.of("'exit' a referenced action with a body (SysML StatePerformActionUsage)", "members.sysml",
+                "package P { state s { state a { exit h::heat { in x = false; } } } }"),
+            Arguments.of("'do' a referenced action without a body", "members.sysml",
+                "package P { state s { state a { do h.heat; } } }"),
             Arguments.of("transition with a guard", "members.sysml",
                 "package P { state def S { state a; transition t first a accept e if g then b; state b; } }"));
     }
