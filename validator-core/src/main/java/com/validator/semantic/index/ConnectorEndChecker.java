@@ -43,6 +43,13 @@ public final class ConnectorEndChecker {
         }
     }
 
+    /** All connector end checks of a file: type conformance and {@link ConnectorFeaturingChecker}. */
+    public static List<ValidationError> check(ModelIndexBuilder.Result file, ModelIndex index, String filePath) {
+        List<ValidationError> errors = check(file.getConnectors(), index, filePath);
+        errors.addAll(ConnectorFeaturingChecker.check(file.getConnectedEnds(), index, filePath));
+        return errors;
+    }
+
     public static List<ValidationError> check(List<ConnectorSite> sites, ModelIndex index, String filePath) {
         return new ConnectorEndChecker(index).check(sites, filePath);
     }
@@ -163,7 +170,7 @@ public final class ConnectorEndChecker {
     private String resolveChain(List<String> chain, String scope) {
         String current = single(index.resolve(List.of(chain.get(0)), scope));
         for (int i = 1; current != null && i < chain.size(); i++) {
-            current = single(index.resolveMember(current, chain.get(i)));
+            current = single(index.resolveFeature(current, chain.get(i)));
         }
         return current;
     }

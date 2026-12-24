@@ -146,6 +146,17 @@ public final class ErrorCodes {
     public static final String SEMANTIC_UNRESOLVED_REFERENCE = "SEMANTIC_UNRESOLVED_REFERENCE";
     /** A connector end's type does not conform to the type of the feature it references (reference subsetting). */
     public static final String SEMANTIC_CONNECTOR_END_TYPE_CONFORMANCE = "SEMANTIC_CONNECTOR_END_TYPE_CONFORMANCE";
+    /**
+     * A connection, interface or allocation connects a composite action of its owner.
+     *
+     * <p>Cause: {@code part def Well { action a; action b; connect a to b; }}. The connection may vary over time and
+     * a composite action (also a state, message or flow) does not, so the action is not featured within the connection's featuring type (KerML
+     * {@code checkConnectorTypeFeaturing}, SysML {@code deriveUsageMayTimeVary}).
+     *
+     * <p>Resolution: connect references ({@code ref action aRef :> a;}) or event occurrences, or use a succession
+     * or a flow.
+     */
+    public static final String SEMANTIC_CONNECTOR_TYPE_FEATURING = "SEMANTIC_CONNECTOR_TYPE_FEATURING";
 
     /**
      * Invalid specialization relationship.
@@ -273,7 +284,8 @@ public final class ErrorCodes {
      * A name one edit away from an inherited feature's name (warning).
      *
      * <p>Cause: {@code attribute masss = 1500.0;} beside an inherited {@code mass} creates a new feature, and
-     * {@code :>> masss} names no inherited feature.
+     * {@code :>> masss} names no inherited feature (an error when nothing else is named {@code masss}:
+     * {@link #SEMANTIC_UNRESOLVED_REFERENCE}).
      *
      * <p>Resolution: redefine the intended feature ({@code attribute :>> mass = 1500.0;}).
      */

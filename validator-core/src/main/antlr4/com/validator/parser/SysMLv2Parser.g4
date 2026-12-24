@@ -1350,9 +1350,12 @@ transitionBody
 // STATE ELEMENTS
 // ============================================================================
 
+// Entry, do and exit (SysML v2 StateActionUsage): a StatePerformActionUsage is PerformActionUsageDeclaration ActionBody,
+// whose declaration may be only an OwnedReferenceSubsetting, as in 'do h.heat { in x = true; }'
 entryAction
     : ENTRY actionUsage
     | ENTRY ACTION? usageName? featureRelationships? usageBody
+    | ENTRY featureChain featureRelationships? LBRACE usageBodyElement* RBRACE // performs a referenced action with a body
     | ENTRY assignStatement
     | ENTRY assignUsage
     | ENTRY sendStatement
@@ -1362,6 +1365,7 @@ entryAction
 doAction
     : DO actionUsage
     | DO ACTION? usageName? featureRelationships? usageBody
+    | DO featureChain featureRelationships? LBRACE usageBodyElement* RBRACE // performs a referenced action with a body
     | DO ACTION? expression SEMICOLON
     | DO sendStatement
     | DO assignStatement
@@ -1371,6 +1375,7 @@ doAction
 exitAction
     : EXIT actionUsage
     | EXIT ACTION? usageName? featureRelationships? usageBody
+    | EXIT featureChain featureRelationships? LBRACE usageBodyElement* RBRACE // performs a referenced action with a body
     | EXIT assignStatement
     | EXIT sendStatement
     | EXIT expression? SEMICOLON

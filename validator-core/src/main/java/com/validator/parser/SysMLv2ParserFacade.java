@@ -492,7 +492,7 @@ public class SysMLv2ParserFacade {
         }
         if (tree != null) {
             // Misspelled keywords and dropped ';' the grammar accepted; one error per position. The
-            // dropped ';' only on a tree that error recovery did not build.
+            // dropped ';' and the SysML declarations only on a tree that error recovery did not build.
             List<SyntaxError> errors = errorListener.getErrors();
             List<SyntaxError> accepted = new ArrayList<>(
                 MisspelledKeywordCheck.check(tree, tokens, errorListener.keywordEngine));
@@ -514,6 +514,9 @@ public class SysMLv2ParserFacade {
             }
             if (errors.isEmpty()) {
                 accepted.addAll(MissingTerminatorCheck.check(tree, tokens));
+                if (fileName != null && fileName.toLowerCase().endsWith(".sysml")) {
+                    accepted.addAll(SysmlDeclarationCheck.check(tree, tokens));
+                }
             }
             for (SyntaxError error : accepted) {
                 if (errors.stream().noneMatch(e -> e.getLine() == error.getLine()

@@ -61,6 +61,30 @@ class ConnectionEndChainTest {
         assertEquals(0, errors.size(), errors.toString());
     }
 
+    @Test
+    @DisplayName("A chain steps into an unnamed ':>> x' redefinition, whose effective name is x")
+    void chainThroughUnnamedRedefinition() {
+        List<ValidationError> errors = check("""
+            package D {
+                item def Poop;
+                part def Gut { item contents : Poop[0..*]; }
+                part def Human { part gut : Gut; }
+                part lab {
+                    part bob : Human {
+                        part :>> gut {
+                            item morningPoop : Poop :> contents;
+                        }
+                    }
+                    ref item sample ::> bob.gut.morningPoop;
+                    ref item exhibitA references bob.gut.morningPoop;
+                    ref item typo ::> bob.gut.eveningPoop;
+                }
+            }
+            """);
+        assertEquals(1, errors.size(), errors.toString());
+        assertTrue(errors.toString().contains("'eveningPoop' is not a feature of 'bob.gut'"), errors.toString());
+    }
+
     private static List<ValidationError> check(String text) {
         ModelIndexBuilder.Result built = ModelIndexBuilder.build(PARSER.parseString(text, "M.sysml").getParseTree(), "M.sysml", true);
         ModelIndex index = new ModelIndex();

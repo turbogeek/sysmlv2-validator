@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Builds the name-resolution index of one file from its parse tree.
@@ -33,15 +35,21 @@ public final class ModelIndexBuilder {
         private final List<NameUse> uses;
         private final Map<IndexedElement.ImportRecord, int[]> importSpans;
         private final List<ConnectorSite> connectors;
+        private final List<ConnectedEnds> connectedEnds;
 
         Result(List<IndexedElement> elements, List<ReferenceSite> sites, List<NameUse> uses,
-                Map<IndexedElement.ImportRecord, int[]> importSpans, List<ConnectorSite> connectors) {
+                Map<IndexedElement.ImportRecord, int[]> importSpans, List<ConnectorSite> connectors,
+                List<ConnectedEnds> connectedEnds) {
             this.elements = elements;
             this.sites = sites;
             this.uses = uses;
             this.importSpans = importSpans;
             this.connectors = connectors;
+            this.connectedEnds = connectedEnds;
         }
+
+        /** Connection, interface and allocation usages with what they connect (with {@code collectSites}). */
+        List<ConnectedEnds> getConnectedEnds() { return connectedEnds; }
 
         /** Typed connection and interface usages and the feature chains they connect (with {@code collectSites}). */
         public List<ConnectorSite> getConnectors() { return connectors; }
@@ -90,6 +98,7 @@ public final class ModelIndexBuilder {
     private final List<NameUse> uses = new ArrayList<>();
     private final Map<IndexedElement.ImportRecord, int[]> importSpans = new java.util.IdentityHashMap<>();
     private final List<ConnectorSite> connectors = new ArrayList<>();
+    private final List<ConnectedEnds> connectedEnds = new ArrayList<>();
     private int anonymousCount;
     /** The last declaration, when it ended without ';' or '}' (its header may continue in the next rule). */
     private IndexedElement unterminated;
@@ -134,7 +143,7 @@ public final class ModelIndexBuilder {
             root.imports.clear();
         }
         return new Result(new ArrayList<>(builder.elements.values()), builder.sites, builder.uses, builder.importSpans,
-            builder.connectors);
+            builder.connectors, builder.connectedEnds);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -150,6 +159,7 @@ public final class ModelIndexBuilder {
         if (collectSites) {
             recordUse(ctx, scope);
             recordConnector(ctx, scope);
+            recordConnectedEnds(ctx, scope);
         }
         if (collectSites && recordSite(ctx, scope, headerOwnerKind)) {
             return;
@@ -207,6 +217,7 @@ public final class ModelIndexBuilder {
         element.reference = ctx instanceof SysMLv2Parser.OccurrenceUsageContext occurrence
             && occurrence.EVENT() != null && occurrence.OCCURRENCE() == null;
         element.isPrivate = isPrivate(ctx);
+        element.compositeAction = isCompositeAction(ctx, element);
         if (ctx instanceof SysMLv2Parser.AliasDeclarationContext alias && alias.qualifiedName() != null) {
             element.aliasTarget = segments(alias.qualifiedName());
         }
@@ -826,6 +837,122 @@ public final class ModelIndexBuilder {
             at.getLine(), at.getCharPositionInLine()));
     }
 
+    /** The connected features of a SysML connection, interface or allocation usage, for the featuring check. */
+    private void recordConnectedEnds(ParserRuleContext ctx, String scope) {
+        List<SysMLv2Parser.ConnectionEndContext> written = List.of();
+        SysMLv2Parser.UsageBodyContext body;
+        SysMLv2Parser.FeatureRelationshipsContext relationships;
+        if (kerml) {
+            return;
+        }
+        if (ctx instanceof SysMLv2Parser.ConnectionUsageContext c) {
+            body = c.usageBody();
+            relationships = c.featureRelationships();
+            written = c.connectorPart() != null ? c.connectorPart().connectionEnd()
+                : c.connectionEndpoints() != null ? c.connectionEndpoints().connectionEnd() : written;
+        } else if (ctx instanceof SysMLv2Parser.InterfaceUsageContext i) {
+            body = i.usageBody();
+            relationships = i.featureRelationships();
+            written = i.connectionEndpoints() != null ? i.connectionEndpoints().connectionEnd() : written;
+        } else if (ctx instanceof SysMLv2Parser.AllocateUsageContext a) {
+            body = a.usageBody();
+            relationships = a.featureRelationships();
+            written = a.connectorPart() != null ? a.connectorPart().connectionEnd() : written;
+        } else {
+            return;
+        }
+        List<ConnectedEnds.End> ends = new ArrayList<>();
+        for (SysMLv2Parser.ConnectionEndContext end : written) {
+            addConnectedEnd(end.expression(), ends);
+        }
+        if (body != null) {
+            for (SysMLv2Parser.UsageBodyElementContext element : body.usageBodyElement()) {
+                addBodyEnd(element, ends);
+            }
+        }
+        if (ends.isEmpty()) {
+            return;
+        }
+        IndexedElement header = new IndexedElement();
+        if (relationships != null) {
+            collectSupertypes(relationships, header);
+        }
+        List<List<String>> metadata = new ArrayList<>();
+        if (ctx.getParent() instanceof SysMLv2Parser.MemberContext member && member.prefixes() != null) {
+            for (SysMLv2Parser.HashAnnotationContext keyword : member.prefixes().hashAnnotation()) {
+                metadata.add(segments(keyword.qualifiedName()));
+            }
+        }
+        connectedEnds.add(new ConnectedEnds(scope, header.supertypes, header.opaqueSupertypes, metadata, ends));
+    }
+
+    /** The feature that an end in a connector's body references: {@code end ::> a;}, {@code end #cause ::> a;}. */
+    private static void addBodyEnd(SysMLv2Parser.UsageBodyElementContext element, List<ConnectedEnds.End> ends) {
+        if (element.namespaceBodyElement() == null || element.namespaceBodyElement().member() == null) {
+            return;
+        }
+        SysMLv2Parser.MemberContext member = element.namespaceBodyElement().member();
+        ParserRuleContext declaration = (ParserRuleContext) member.getChild(member.getChildCount() - 1);
+        if (!isParameter(declaration) || directionOf(declaration) != null) {
+            return;
+        }
+        for (SysMLv2Parser.FeatureRelationshipsContext header
+                : declaration.getRuleContexts(SysMLv2Parser.FeatureRelationshipsContext.class)) {
+            for (SysMLv2Parser.FeatureRelationshipContext r : header.featureRelationship()) {
+                if (r.typeRelationship() != null && r.typeRelationship().referencesClause() != null) {
+                    addConnectedEnd((ParserRuleContext) r.typeRelationship().referencesClause().getChild(1), ends);
+                }
+            }
+        }
+    }
+
+    private static final Pattern NAME_CHAIN =
+        Pattern.compile("([A-Za-z_]\\w*|'(?:[^'\\\\]|\\\\.)*')(?:\\.(?:[A-Za-z_]\\w*|'(?:[^'\\\\]|\\\\.)*'))*");
+
+    private static void addConnectedEnd(ParserRuleContext chain, List<ConnectedEnds.End> ends) {
+        Matcher m = NAME_CHAIN.matcher(chain == null ? "" : chain.getText());
+        if (m.matches()) {
+            Token at = chain.getStart();
+            ends.add(new ConnectedEnds.End(normalize(m.group(1)), chain.getText(), at.getLine(),
+                at.getCharPositionInLine()));
+        }
+    }
+
+    /** Whether a declaration is an ActionUsage (or a specialized kind) with isComposite = true. */
+    private static boolean isCompositeAction(ParserRuleContext ctx, IndexedElement element) {
+        boolean action = ctx instanceof SysMLv2Parser.ActionUsageContext
+            || ctx instanceof SysMLv2Parser.StateUsageContext
+            || ctx instanceof SysMLv2Parser.CalcUsageContext
+            || ctx instanceof SysMLv2Parser.CaseUsageContext
+            || ctx instanceof SysMLv2Parser.AnalysisUsageContext
+            || ctx instanceof SysMLv2Parser.UseCaseUsageContext
+            || ctx instanceof SysMLv2Parser.VerificationUsageContext
+            || ctx instanceof SysMLv2Parser.MergeNodeContext
+            || ctx instanceof SysMLv2Parser.DecideNodeContext
+            || ctx instanceof SysMLv2Parser.ForkNodeContext
+            || ctx instanceof SysMLv2Parser.JoinNodeContext
+            // A FlowUsage is an ActionUsage (SysML v2 8.3.16.3)
+            || ctx instanceof SysMLv2Parser.MessageUsageContext
+            || ctx instanceof SysMLv2Parser.FlowConnectionUsageContext
+            || ctx instanceof SysMLv2Parser.SuccessionUsageContext succession && succession.FLOW() != null
+            // 'then action a;', 'then state s;', 'then merge m;'
+            || ctx instanceof SysMLv2Parser.ThenStatementContext then && then.EVENT() == null;
+        if (!action || element.parameter || ctx.getParent() instanceof SysMLv2Parser.EntryActionContext
+                || ctx.getParent() instanceof SysMLv2Parser.DoActionContext
+                || ctx.getParent() instanceof SysMLv2Parser.ExitActionContext) {
+            return false;
+        }
+        if (ctx.getParent() instanceof SysMLv2Parser.MemberContext member && member.prefixes() != null) {
+            for (SysMLv2Parser.FeaturePrefixContext prefix : member.prefixes().featurePrefix()) {
+                SysMLv2Parser.UsagePrefixContext usage = prefix.usagePrefix();
+                if (usage != null && (usage.REF() != null || usage.PORTION() != null || usage.VARIANT() != null)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private static SysMLv2Parser.TypingClauseContext firstTyping(ParseTree node) {
         if (node instanceof SysMLv2Parser.TypingClauseContext t) {
             return t;
@@ -926,6 +1053,16 @@ public final class ModelIndexBuilder {
                 && !(end.getParent() instanceof SysMLv2Parser.SuccessionEndpointsContext)) {
             // 'connect a.p to b.q': the leading name of each end ('a', 'b'); later segments are features of its type
             leadingReference(end.expression(), scope);
+            return false;
+        }
+        if ((ctx instanceof SysMLv2Parser.ValueInitContext || ctx instanceof SysMLv2Parser.ParameterValueInitContext)
+                && ctx.getChildCount() == 2 && ctx.getChild(1) instanceof SysMLv2Parser.ExpressionContext e) {
+            // 'part :>> heater = heater::coil;': a value that is only a qualified name with '::' names a member
+            // (a variant, an enumeration literal); a lone name or an expression is left alone
+            SysMLv2Parser.QualifiedNameContext q = soleQualifiedName(e);
+            if (q != null && q.name().size() > 1) {
+                addSite(ReferenceSite.Kind.VALUE, q, scope);
+            }
             return false;
         }
         if (ctx instanceof SysMLv2Parser.NewExpressionContext created && created.qualifiedName() != null) {

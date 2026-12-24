@@ -45,6 +45,11 @@ public final class ReferenceChecker {
             if (r.getStatus() != ModelIndex.Status.NOT_FOUND) {
                 continue;
             }
+            if (site.getKind() == ReferenceSite.Kind.VALUE && r.getFailedSegment() == 0) {
+                // 'heater::coils' where 'heater' itself is not found: it may come from semantic metadata
+                // ('@M { }' giving the owner a base type) or a library the index does not have
+                continue;
+            }
             if (site.getKind() == ReferenceSite.Kind.SUBSETTING && r.getFailedSegment() == 0
                     && index.declaredInLibrary(site.getSegments().get(0))) {
                 // A feature the usage may inherit from its implicit library base type ('item :> envelopingShapes',
@@ -81,7 +86,7 @@ public final class ReferenceChecker {
                 return null;
             }
             first = false;
-            r = index.resolveMember(owner, name);
+            r = index.resolveFeature(owner, name);
             if (r.getStatus() == ModelIndex.Status.NOT_FOUND) {
                 return new ValidationError.Builder()
                     .filePath(filePath)
@@ -152,7 +157,7 @@ public final class ReferenceChecker {
             case TYPE -> "type";
             case SPECIALIZATION -> "supertype";
             case METADATA -> "metadata definition";
-            case REFERENCE -> "referenced feature";
+            case REFERENCE, VALUE -> "referenced feature";
             case SUBSETTING -> "subsetted feature";
         };
         String missing = failed >= 0 && failed < segs.size() ? segs.get(failed) : site.getText();

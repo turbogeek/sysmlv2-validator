@@ -234,8 +234,8 @@ class ModelIndexBuilderTest {
     }
 
     @Test
-    @DisplayName("Indexing unnamed redefinitions does not change name resolution")
-    void resolutionIsUnchanged() {
+    @DisplayName("An unnamed redefinition is its owner's member by the redefined name and hides the inherited feature")
+    void unnamedRedefinitionHidesInherited() {
         ModelIndex index = new ModelIndex();
         Map<String, IndexedElement> e = build("""
             package P {
@@ -247,7 +247,9 @@ class ModelIndexBuilderTest {
 
         ModelIndex.Resolution r = index.resolve(List.of("B", "f"), "P");
         assertEquals(ModelIndex.Status.FOUND, r.getStatus());
-        assertEquals(java.util.Set.of("P::A::f"), r.getTargets(), "unnamed features are not members by name");
+        assertEquals(1, r.getTargets().size(), r.getTargets().toString());
+        String redefinition = r.getTargets().iterator().next();
+        assertTrue(redefinition.startsWith("P::B::$anon@"), "B::f is B's ':>> f' (KerML effectiveName), not A::f: " + redefinition);
         assertEquals(ModelIndex.Status.FOUND, index.resolveMember("P::B", "f").getStatus());
         assertEquals(ModelIndex.Status.NOT_FOUND, index.resolveMember("P::B", "P").getStatus(),
             "a member lookup does not search enclosing namespaces");

@@ -158,6 +158,28 @@ public final class ModelIndex {
         return lookupMember(namespace, name, false, 0);
     }
 
+    /**
+     * Resolve the feature a dotted chain names after {@code feature}: like {@link #resolveMember}, but an unnamed
+     * redefinition owned by the feature ({@code part :>> gut { ... }}) comes first. Its effective name is the
+     * redefined feature's name (KerML Feature::effectiveName()), and it hides the feature it redefines, so {@code bob.gut} is
+     * bob's own {@code :>> gut} with the members declared in its body, not the inherited {@code Human::gut}.
+     */
+    public synchronized Resolution resolveFeature(String feature, String name) {
+        Set<String> redefinitions = unnamedRedefinitions(feature, name);
+        return redefinitions.isEmpty() ? resolveMember(feature, name) : Resolution.found(redefinitions);
+    }
+
+    /** The unnamed redefinitions owned by a namespace whose effective name is {@code name}. */
+    private Set<String> unnamedRedefinitions(String namespace, String name) {
+        Set<String> redefinitions = new LinkedHashSet<>();
+        for (IndexedElement owned : ownedElements(namespace)) {
+            if (owned.name == null && owned.shortName == null && name.equals(owned.effectiveName())) {
+                redefinitions.add(owned.qualifiedName);
+            }
+        }
+        return redefinitions;
+    }
+
     /** The import through which a simple name becomes visible in a namespace. */
     public static final class ImportUse {
         private final String namespace;
@@ -350,6 +372,17 @@ public final class ModelIndex {
         Set<String> owned = owned(namespace, name);
         if (!owned.isEmpty()) {
             return Resolution.found(owned);
+        }
+        if (!includePrivateImports) {
+            // Looked up as a member of a general or of a qualified name's namespace: an unnamed redefinition the
+            // namespace owns ('variation part :>> heater { variant part coils; }') is its member by the redefined
+            // feature's name and hides the inherited feature, so 'heater::coils' from a specialization finds the
+            // variant. Not in a lexical lookup from the owner itself, where the redefinition's own ':>> heater' is
+            // resolved and would find itself.
+            Set<String> redefinitions = unnamedRedefinitions(namespace, name);
+            if (!redefinitions.isEmpty()) {
+                return Resolution.found(redefinitions);
+            }
         }
         boolean unknown = false;
         List<IndexedElement> records = records(namespace);

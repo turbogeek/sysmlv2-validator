@@ -179,7 +179,7 @@ public class SysMLv2ValidatorImpl implements Validator {
             // existing one was likely meant
             if (index != null && built != null) {
                 errors.addAll(ReferenceChecker.check(built.getSites(), index, path));
-                errors.addAll(ConnectorEndChecker.check(built.getConnectors(), index, path));
+                errors.addAll(ConnectorEndChecker.check(built, index, path));
                 InheritanceChecker inheritance = new InheritanceChecker(index);
                 warnings.addAll(inheritance.check(built.getElements(), path));
                 NameCollisionChecker collisions = new NameCollisionChecker(index, inheritance);
@@ -388,7 +388,7 @@ public class SysMLv2ValidatorImpl implements Validator {
                 List<ValidationError> unresolved = new ArrayList<>(
                     ReferenceChecker.check(entry.getValue().getSites(), index, result.getFilePath()));
                 unresolved.addAll(
-                    ConnectorEndChecker.check(entry.getValue().getConnectors(), index, result.getFilePath()));
+                    ConnectorEndChecker.check(entry.getValue(), index, result.getFilePath()));
                 List<ValidationWarning> conflicts =
                     inheritance.check(entry.getValue().getElements(), result.getFilePath());
                 List<ValidationError> names = collisions.check(entry.getValue().getElements(), result.getFilePath());

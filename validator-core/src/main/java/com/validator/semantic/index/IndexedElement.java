@@ -73,6 +73,11 @@ public class IndexedElement {
      */
     public boolean reference;
     /**
+     * True for a composite action, state, calculation, case, message or flow usage, or a control node: not 'ref',
+     * a parameter, an end, or a perform/exhibit/include. It does not vary over time (SysML deriveUsageMayTimeVary).
+     */
+    public boolean compositeAction;
+    /**
      * Later declarations of the same qualified name in the same file (two members with one name in one
      * namespace). The index keeps one record per name; these say where the others are.
      */

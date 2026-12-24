@@ -9,7 +9,12 @@ import java.util.List;
 public final class ReferenceSite {
 
     /** What the name is used for; determines the wording of the error. */
-    public enum Kind { IMPORT, TYPE, SPECIALIZATION, METADATA, REFERENCE, SUBSETTING }
+    /**
+     * VALUE: a feature value that is only a qualified name with '::' ('= heater::coils'); reported only where the
+     * first name resolves and a later member is missing, since the first name may be a feature that semantic metadata
+     * or a missing library supplies.
+     */
+    public enum Kind { IMPORT, TYPE, SPECIALIZATION, METADATA, REFERENCE, SUBSETTING, VALUE }
 
     private final Kind kind;
     private final List<String> segments;
