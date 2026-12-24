@@ -43,6 +43,13 @@ public final class ConnectorEndChecker {
         }
     }
 
+    /** All connector end checks of a file: type conformance and {@link ConnectorFeaturingChecker}. */
+    public static List<ValidationError> check(ModelIndexBuilder.Result file, ModelIndex index, String filePath) {
+        List<ValidationError> errors = check(file.getConnectors(), index, filePath);
+        errors.addAll(ConnectorFeaturingChecker.check(file.getConnectedEnds(), index, filePath));
+        return errors;
+    }
+
     public static List<ValidationError> check(List<ConnectorSite> sites, ModelIndex index, String filePath) {
         return new ConnectorEndChecker(index).check(sites, filePath);
     }

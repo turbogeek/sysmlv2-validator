@@ -509,7 +509,11 @@ public final class NameCollisionChecker {
         return false;
     }
 
-    /** REDEFINITION_NOT_INHERITED and NAME_SIMILAR_TO_INHERITED for {@code :>> name} with a simple name. */
+    /**
+     * REDEFINITION_NOT_INHERITED, NAME_SIMILAR_TO_INHERITED and an unresolved reference (an error, as in the
+     * reference implementation) for {@code :>> name} with a simple name. A name some library element has is not
+     * reported as unresolved: the owner may inherit it from its implicit library base type, which is not indexed.
+     */
     private void redefinitionTargets(IndexedElement e, String owner, String filePath, List<ValidationError> result) {
         if (owner.isEmpty() || e.redefines.size() != 1 || inheritance.generals(owner).isEmpty() || e.parameter
                 || !fullyKnown(owner)) {
@@ -526,6 +530,11 @@ public final class NameCollisionChecker {
             String ownerName = inheritance.display(owner);
             String similar = similarInherited(owner, name, inheritedFeatures(owner));
             Set<String> outside = outsideTargets(e.qualifiedName, owner, segs);
+            if (outside.isEmpty() && !index.declaredInLibrary(name)
+                    && index.resolve(segs, owner).getStatus() == ModelIndex.Status.NOT_FOUND) {
+                result.add(unresolvedRedefinition(e, name, ownerName, similar, filePath));
+                continue;
+            }
             outside.removeIf(index::isLocal);
             if (!outside.isEmpty()) {
                 String found = inheritance.display(outside.iterator().next());
@@ -1278,6 +1287,26 @@ public final class NameCollisionChecker {
             i++;
         }
         return shorter.substring(i).equals(longer.substring(i + 1));
+    }
+
+    /** The error for {@code :>> name} where the owner inherits no such feature and no other element has the name. */
+    private ValidationError unresolvedRedefinition(IndexedElement e, String name, String ownerName, String similar,
+            String filePath) {
+        ValidationError.Builder builder = new ValidationError.Builder();
+        String hint = "";
+        if (similar != null) {
+            String fix = ":>> " + InheritanceChecker.sysmlName(inheritance.effectiveName(similar));
+            hint = String.format(" Did you mean '%s' ('%s')?", fix, inheritance.display(similar));
+            builder.suggestions(List.of(fix));
+        }
+        return builder.filePath(filePath)
+            .line(e.line)
+            .column(e.column)
+            .message(String.format("Cannot resolve redefined feature '%s': '%s' inherits no feature with that name,"
+                + " so there is nothing to redefine.%s", name, ownerName, hint))
+            .errorCode(ErrorCodes.SEMANTIC_UNRESOLVED_REFERENCE)
+            .severity(ValidationError.Severity.ERROR)
+            .build();
     }
 
     private static ValidationWarning warning(String filePath, int line, int column, String code, String message,

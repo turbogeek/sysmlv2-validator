@@ -50,9 +50,9 @@ public class LibraryCache {
     /**
      * Bump when the layout of {@link LibraryCacheData} or its meaning changes. 4: index records carry
      * redefinitions, parameter and private flags, positions and typing/multiplicity/value text. 5: parameter
-     * directions and repeated declarations of one name.
+     * directions and repeated declarations of one name. 6: composite actions.
      */
-    public static final int FORMAT_VERSION = 5;
+    public static final int FORMAT_VERSION = 6;
 
     private static volatile String cacheKey;
 

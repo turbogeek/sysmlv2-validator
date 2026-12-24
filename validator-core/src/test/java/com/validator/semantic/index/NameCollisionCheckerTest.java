@@ -220,8 +220,34 @@ class NameCollisionCheckerTest {
         ValidationError r = only(check(VEHICLE + """
                 part myCar : Vehicle { attribute :>> masss = 1500.0; }
             }
-            """), ErrorCodes.NAME_SIMILAR_TO_INHERITED);
+            """), ErrorCodes.SEMANTIC_UNRESOLVED_REFERENCE);
+        assertFalse(r instanceof ValidationWarning, "an error, as in the pilot");
         assertTrue(r.getMessage().contains("Did you mean ':>> mass'"), r.getMessage());
+        assertEquals(List.of(":>> mass"), r.getSuggestions());
+    }
+
+    @Test
+    @DisplayName("Redefining a name that nothing declares is an error, in a usage and in a definition")
+    void redefinitionOfNothing() {
+        for (String owner : List.of("part myCar : Vehicle", "part def Car :> Vehicle")) {
+            ValidationError e = only(check(VEHICLE + "        " + owner + " { attribute :>> wingspan = 41; }\n}\n"),
+                ErrorCodes.SEMANTIC_UNRESOLVED_REFERENCE);
+            assertFalse(e instanceof ValidationWarning, "an error, as in the pilot");
+            assertEquals(4, e.getLine());
+            assertTrue(e.getMessage().contains("'wingspan'"), e.getMessage());
+        }
+    }
+
+    @Test
+    @DisplayName("Redefining an inherited feature, or in an owner whose type is not known, is no error")
+    void redefinitionOfInheritedOrUnknown() {
+        assertEquals(List.of(), check(VEHICLE + """
+                part def Car :> Vehicle { attribute doors : Real; }
+                part a : Car { attribute :>> mass = 1.0; attribute redefines doors = 4.0; }
+                part b : Elsewhere { attribute :>> wingspan = 41; }
+                part c :> a { attribute redefines mass; }
+            }
+            """));
     }
 
     @Test

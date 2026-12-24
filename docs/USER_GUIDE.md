@@ -125,6 +125,44 @@ is not enough: the other one remains beside D's new `serviceInterval`.
 See `test-suite/positive/62_diamond_unresolved_warnings.sysml` and its refactored version
 `test-suite/positive/61_diamond_resolved.sysml`.
 
+## Connections to actions
+
+A connection cannot connect a composite action of the same owner, with or without a keyword such as
+`#causation`:
+
+```sysml
+part def Well {
+    action pullJars;
+    action soakPipe;
+    connect pullJars to soakPipe;   // SEMANTIC_CONNECTOR_TYPE_FEATURING, on both ends
+}
+```
+
+Most usages owned by an occurrence may vary over time, so they belong to the *snapshots* of the owner; that
+includes connections, interfaces and allocations. A composite action does not vary, so it belongs to the owner
+itself (SysML `deriveUsageMayTimeVary`). KerML `checkConnectorTypeFeaturing` requires both connected features to
+belong to what the connection belongs to, which fails here. The reference implementation reports the same
+models with "Must be an accessible feature (use dot notation for nesting)"; dot notation does not help.
+States, calculations, cases and control nodes (`merge`, `fork`, ...) are actions too, and so are messages and
+flows (a SysML FlowUsage is an ActionUsage): `#causation connect m1 to m2;` between two messages is reported.
+Connect the events at their ends instead, `#causation connect a.s1 to a.s2;`.
+
+Connect something that may vary instead:
+
+```sysml
+ref action pullJarsRef :> pullJars;             // a reference to the action
+ref action soakPipeRef :> soakPipe;
+#causation connect pullJarsRef to soakPipeRef;
+```
+
+or declare `event occurrence pullJars;` where the action itself is not needed. `perform action` and parameters
+are references already. To order actions, use a succession (`first pullJars then soakPipe;`), and to pass items
+between them a flow: neither varies over time, so both may connect actions.
+
+Only actions that the owner of the connection declares or inherits are checked. Not reported: actions of another
+nesting level, snapshots and time slices, ends that name an alias, connections with a type or keyword that does
+not resolve, and connections with a keyword of your own that has a `baseType`.
+
 ## Name-collision warnings
 
 Declaring a feature is so easy that it is easy to create a new one where an existing one was meant:
@@ -139,7 +177,7 @@ its fix.
 | `INHERITED_NAME_REDECLARED` | `part def Car :> Vehicle { attribute mass : Real; }` | `attribute :>> mass : Real;` |
 | `DUPLICATE_MEMBER_NAME` | `attribute mass; attribute mass;` in one definition | remove or rename one |
 | `RENAMED_INHERITED_NAME_REUSED` | `A1 :> A { p1 :>> p; }`, then `B :> A1, A2 { part p; }` | `part :>> p1;` |
-| `NAME_SIMILAR_TO_INHERITED` | `attribute masss = 1500.0;` or `:>> masss` beside an inherited `mass` | `attribute :>> mass = 1500.0;` |
+| `NAME_SIMILAR_TO_INHERITED` | `attribute masss = 1500.0;` beside an inherited `mass` (`:>> masss` is a `SEMANTIC_UNRESOLVED_REFERENCE` error) | `attribute :>> mass = 1500.0;` |
 | `REDEFINITION_NOT_INHERITED` | `attribute :>> mass = 1500 [kg];` where no general has `mass` and `ISQ::*` is imported: it redefines `ISQ::mass` | redefine an inherited feature, or qualify the target |
 | `FEATURE_REFERS_TO_ITSELF` | `attribute mass :> mass;` (the owner's own members are found first) | `attribute mass :> ISQ::mass;` |
 | `PARAMETER_POSITION_MISMATCH` | `in target; in source;` under `Transfer { in source; in target; }` | declare parameters in the general's order |
